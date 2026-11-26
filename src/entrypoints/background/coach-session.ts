@@ -14,6 +14,7 @@ import {
   mayRequest,
   REQUEST_LIMIT_MS,
   type CoachRecord,
+  type RequestRefusal,
   type RunKind,
   type UncheckedWhy,
 } from '../../core/coach/record';
@@ -90,6 +91,9 @@ const matchesOfRecord = (record: CoachRecord): LineMatches => ({
   consentOff: record.consentOff,
 });
 
+/** How a request ended, or that it never left: the record no longer allowed it at the last look (not a failure). */
+type Asked = BeatOutcome | { kind: 'not-sent'; why: RequestRefusal };
+
 interface Live {
   controller: AbortController;
   token: string;
@@ -156,52 +160,92 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
     }
   }
 
-  /** Makes the request and says how it ended. `limitMs` is its own time; Coach turned off or Stop aborts it as `abandoned`. */
+  /**
+   * The last look before a request leaves (FR-062): Coach's setting and the key now, and the stored record as it now is,
+   * read through the write queue so that every update asked before it has landed. Phase, switch, consent, the token and
+   * the limits are all checked on that record and not on any copy the caller holds.
+   */
+  async function mayStillSend(
+    meetingId: string,
+    record: Pick<CoachRecord, 'provider'>,
+    token: string,
+    final: boolean,
+    nowMs: number,
+  ): Promise<{ ok: true } | { ok: false; why: RequestRefusal }> {
+    const now = await sendable(record);
+    let seen: CoachRecord | undefined;
+    await deps.records.update(meetingId, {
+      owner: 'beat',
+      apply: (r) => {
+        seen = r;
+        return null;
+      },
+    });
+    if (!seen) return { ok: false, why: 'closed' };
+    const may = mayRequest({ ...seen, inFlight: null }, { ...now, final, nowMs });
+    if (!may.ok) return may;
+    // The request must still be the record's own, and a last check must be the Stop flow's.
+    if (seen.inFlight?.token !== token) return { ok: false, why: 'in-flight' };
+    if (final && seen.phase !== 'closing') return { ok: false, why: 'closed' };
+    return { ok: true };
+  }
+
+  /**
+   * Makes the request and says how it ended. `limitMs` is its own time; Coach turned off or Stop aborts it as `abandoned`.
+   * The request is registered in `live` before anything is awaited, so that turning Coach off or stopping the meeting can
+   * abort it from the moment it was decided on; the record is read again after the last await and nothing but a
+   * synchronous check lies between that read and the provider call.
+   */
   async function ask(
     meetingId: string,
     record: Pick<CoachRecord, 'provider'>,
     request: BeatRequest,
     limitMs: number,
-  ): Promise<BeatOutcome> {
-    const provider = await deps.credentials.providerFor(
-      record.provider as Parameters<ChatCredentialSource['providerFor']>[0],
-    );
-    if (!provider) return { kind: 'aborted' };
+    nowMs: number,
+  ): Promise<Asked> {
     const entry: Live = { controller: new AbortController(), token: request.token, reason: null };
     live.set(meetingId, entry);
-    const timer = timers.set(() => {
-      if (entry.reason === null) entry.reason = 'timeout';
-      entry.controller.abort();
-    }, limitMs);
-    const aborted = new Promise<'aborted'>((resolve) => {
-      if (entry.controller.signal.aborted) return resolve('aborted');
-      entry.controller.signal.addEventListener('abort', () => resolve('aborted'), { once: true });
-    });
-    const collect = (async (): Promise<BeatOutcome> => {
-      let text = '';
-      let usage: ChatUsage | null = null;
-      let done = false;
-      try {
-        for await (const event of provider.stream(request.built.request, entry.controller.signal)) {
-          if (event.type === 'text') text += event.text;
-          else if (event.type === 'done') {
-            usage = event.usage;
-            done = true;
-          }
-        }
-      } catch (error) {
-        return entry.controller.signal.aborted ? { kind: 'aborted' } : { kind: 'failed', error: kindOf(error) };
-      }
-      if (entry.controller.signal.aborted) return { kind: 'aborted' };
-      return done ? { kind: 'answer', text, usage } : { kind: 'failed', error: 'unknown' };
-    })();
-    void collect.catch(() => undefined);
+    let timer: unknown = null;
     try {
+      const provider = await deps.credentials.providerFor(
+        record.provider as Parameters<ChatCredentialSource['providerFor']>[0],
+      );
+      const may = await mayStillSend(meetingId, record, request.token, request.final, nowMs);
+      if (entry.controller.signal.aborted) return { kind: 'aborted' };
+      if (!provider) return { kind: 'aborted' };
+      if (!may.ok) return { kind: 'not-sent', why: may.why };
+      timer = timers.set(() => {
+        if (entry.reason === null) entry.reason = 'timeout';
+        entry.controller.abort();
+      }, limitMs);
+      const aborted = new Promise<'aborted'>((resolve) => {
+        if (entry.controller.signal.aborted) return resolve('aborted');
+        entry.controller.signal.addEventListener('abort', () => resolve('aborted'), { once: true });
+      });
+      const collect = (async (): Promise<BeatOutcome> => {
+        let text = '';
+        let usage: ChatUsage | null = null;
+        let done = false;
+        try {
+          for await (const event of provider.stream(request.built.request, entry.controller.signal)) {
+            if (event.type === 'text') text += event.text;
+            else if (event.type === 'done') {
+              usage = event.usage;
+              done = true;
+            }
+          }
+        } catch (error) {
+          return entry.controller.signal.aborted ? { kind: 'aborted' } : { kind: 'failed', error: kindOf(error) };
+        }
+        if (entry.controller.signal.aborted) return { kind: 'aborted' };
+        return done ? { kind: 'answer', text, usage } : { kind: 'failed', error: 'unknown' };
+      })();
+      void collect.catch(() => undefined);
       const first = await Promise.race([collect, aborted]);
       if (first !== 'aborted') return first;
       return entry.reason === 'timeout' ? { kind: 'failed', error: 'timeout' } : { kind: 'aborted' };
     } finally {
-      timers.clear(timer);
+      if (timer !== null) timers.clear(timer);
       if (live.get(meetingId) === entry) live.delete(meetingId);
     }
   }
@@ -332,18 +376,16 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
       const sending: BeatRequest = request;
       token = sending.token;
 
-      // The setting and the key again, at the moment of sending (FR-062): one that went since stops the send, with no failure.
-      const again = await sendable(updated);
-      const may = mayRequest({ ...updated, inFlight: null }, { ...again, final: false, nowMs });
-      if (!may.ok || !again.settingOn || !again.keyPresent) {
+      // The last look (FR-062) is inside `ask`, after its last await: the stored record, the setting and the key, all read then.
+      const outcome = await ask(meetingId, updated, sending, REQUEST_LIMIT_MS, nowMs);
+      if (outcome.kind === 'not-sent') {
+        // Never left: the request's token is cleared through the normal path, with no failure and nothing counted.
         await deps.records.update(
           meetingId,
           beatChange((r) => (r.inFlight?.token === sending.token ? { inFlight: null } : null)),
         );
         return replyFor(meetingId);
       }
-
-      const outcome = await ask(meetingId, updated, sending, REQUEST_LIMIT_MS);
       // Update 2: applied only if this request is still the record's current one (completeBeat checks the token, the switch
       // and the phase). An abandoned request writes nothing at all.
       if (outcome.kind !== 'aborted') {
@@ -440,12 +482,11 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
       if (last) {
         const limit = (await deps.lastCheckLimitMs?.().catch(() => LAST_CHECK_LIMIT_MS)) ?? LAST_CHECK_LIMIT_MS;
         const record = (await deps.records.get(meetingId))!;
-        const again = await sendable(record);
-        if (!again.settingOn || !again.keyPresent) {
-          why = again.settingOn ? 'no-key' : 'off';
+        const startedAt = deps.now();
+        const outcome = await ask(meetingId, record, last, limit, callNow);
+        if (outcome.kind === 'not-sent') {
+          why = uncheckedWhyOf(outcome.why);
         } else {
-          const startedAt = deps.now();
-          const outcome = await ask(meetingId, record, last, limit);
           let before = 0;
           let after = 0;
           await deps.records.update(

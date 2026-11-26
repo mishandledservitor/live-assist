@@ -3,7 +3,7 @@
 // a command or Stop does while a request is in flight. Fake store, fake clock, scripted provider. Everything is invented.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { commandChange } from '@/core/coach/changes';
+import { commandChange, stopChange } from '@/core/coach/changes';
 import { COACH_PROMPT } from '@/core/coach/prompt';
 import { READABLE_LIMIT, type CoachRecord, type UncheckedWhy } from '@/core/coach/record';
 import {
@@ -777,5 +777,169 @@ describe('what reaches the provider and the log (FR-017, FR-054)', () => {
       'createCheckWorker',
     ])
       expect(source, banned).not.toMatch(new RegExp(`^import\\s+(?!type\\b)[^;]*${banned}`, 'm'));
+  });
+});
+
+/**
+ * FR-062 and FR-061: the window between "a request was decided on" and "it left". Each test holds one await of the send path
+ * (the provider lookup, or the second read of Coach's setting) on a gate, changes the world while it is held, releases it and
+ * asserts that no request left. Switching Coach off is what coach/set does: one update, then `abandon`.
+ */
+describe('the window before a request leaves (FR-062, FR-061)', () => {
+  const OFF = () => commandChange(() => ({ switch: 'off', switchedOffAtMs: 40_000, inFlight: null }));
+  const switchOff = async (w: World, session: ReturnType<typeof sessionFor>) => {
+    await w.store.update(ID, OFF());
+    session.abandon(ID);
+  };
+  /** A credential source whose `n`th provider lookup waits for a gate. */
+  const slowLookup = (w: World, nth: number) => {
+    const gate = deferred<void>();
+    let calls = 0;
+    const credentials = {
+      ...w.credentials,
+      providerFor: async (...args: Parameters<typeof w.credentials.providerFor>) => {
+        calls += 1;
+        if (calls === nth) await gate.promise;
+        return w.credentials.providerFor(...args);
+      },
+    };
+    return { gate, credentials };
+  };
+  /** Coach's setting, whose `n`th read waits for a gate. */
+  const slowSetting = (w: World, nth: number) => {
+    const gate = deferred<void>();
+    let reads = 0;
+    const coachSettings = async () => {
+      reads += 1;
+      if (reads === nth) await gate.promise;
+      return { enabled: w.settings.enabled, provider: w.settings.provider };
+    };
+    return { gate, coachSettings };
+  };
+
+  it('a beat whose provider lookup is pending when Coach is switched off sends nothing', async () => {
+    const w = world();
+    seed(w);
+    const { gate, credentials } = slowLookup(w, 1);
+    const session = sessionFor(w, { credentials });
+    const beat = session.beat(ID, w.matches());
+    await flush();
+    expect(stored(w).inFlight).not.toBeNull();
+    await switchOff(w, session);
+    gate.resolve();
+    await beat;
+    expect(w.provider.requests).toHaveLength(0);
+    expect(stored(w)).toMatchObject({ switch: 'off', inFlight: null });
+    expect(stored(w).counts).toMatchObject({ failures: 0, readable: 0 });
+  });
+
+  it('a beat whose last read of the setting is pending when Coach is switched off sends nothing, even if the abort came first', async () => {
+    const w = world();
+    seed(w);
+    const { gate, coachSettings } = slowSetting(w, 2);
+    const session = sessionFor(w, { coachSettings });
+    const beat = session.beat(ID, w.matches());
+    await flush();
+    expect(stored(w).inFlight).not.toBeNull();
+    // The store changes with no abort at all: the record itself must be what stops the send.
+    await w.store.update(ID, OFF());
+    gate.resolve();
+    await beat;
+    expect(w.provider.requests).toHaveLength(0);
+    expect(stored(w)).toMatchObject({ switch: 'off', inFlight: null });
+  });
+
+  it('a beat whose provider lookup is pending when Stop begins sends nothing: only the last check is made', async () => {
+    const w = world();
+    seed(w);
+    const { gate, credentials } = slowLookup(w, 1);
+    const session = sessionFor(w, { credentials });
+    const beat = session.beat(ID, w.matches());
+    await flush();
+    expect(stored(w).inFlight).not.toBeNull();
+    ended(w);
+    await session.finish(ID, w.matches());
+    gate.resolve();
+    await beat;
+    expect(w.provider.requests).toHaveLength(1);
+    expect(stored(w)).toMatchObject({ phase: 'ended', unchecked: null });
+    expect(stored(w).final?.lastCheck).toBe(true);
+    expect(stored(w).counts).toMatchObject({ failures: 0, readable: 1 });
+  });
+
+  it('a beat whose last read of the setting is pending when the record goes to closing sends nothing', async () => {
+    const w = world();
+    seed(w);
+    const { gate, coachSettings } = slowSetting(w, 2);
+    const session = sessionFor(w, { coachSettings });
+    const beat = session.beat(ID, w.matches());
+    await flush();
+    await w.store.update(
+      ID,
+      stopChange(() => ({ phase: 'closing', closingAt: 40_000, inFlight: null })),
+    );
+    gate.resolve();
+    await beat;
+    expect(w.provider.requests).toHaveLength(0);
+    expect(stored(w).counts).toMatchObject({ failures: 0, readable: 0 });
+  });
+
+  it('the beat sends nothing when the record was made to hold consent while its last read was pending', async () => {
+    const w = world();
+    seed(w);
+    const { gate, coachSettings } = slowSetting(w, 2);
+    const session = sessionFor(w, { coachSettings });
+    const beat = session.beat(ID, w.matches());
+    await flush();
+    const record = w.store.map.get(ID)!;
+    record.consent = { state: 'hold', sinceMs: 30_000, hostLine: 'm1:mixed:6', answerLine: 'm1:mixed:7' };
+    gate.resolve();
+    await beat;
+    expect(w.provider.requests).toHaveLength(0);
+  });
+
+  it('the last check sends nothing when Coach’s setting is turned off while the provider lookup is pending', async () => {
+    const w = world();
+    seed(w);
+    const { gate, credentials } = slowLookup(w, 1);
+    const session = sessionFor(w, { credentials });
+    ended(w);
+    const finishing = session.finish(ID, w.matches());
+    await flush();
+    w.settings.enabled = false;
+    gate.resolve();
+    await finishing;
+    expect(w.provider.requests).toHaveLength(0);
+    expect(stored(w)).toMatchObject({ phase: 'ended', unchecked: { why: 'off' } });
+  });
+
+  it('the last check checks the switch again at the moment of sending, not only the setting and the key', async () => {
+    const w = world();
+    seed(w);
+    const { gate, coachSettings } = slowSetting(w, 2);
+    const session = sessionFor(w, { coachSettings });
+    ended(w);
+    const finishing = session.finish(ID, w.matches());
+    await flush();
+    await w.store.update(ID, OFF());
+    gate.resolve();
+    await finishing;
+    expect(w.provider.requests).toHaveLength(0);
+    expect(stored(w)).toMatchObject({ phase: 'ended', unchecked: { why: 'off' } });
+  });
+
+  it('the last check checks consent again at the moment of sending', async () => {
+    const w = world();
+    seed(w);
+    const { gate, coachSettings } = slowSetting(w, 2);
+    const session = sessionFor(w, { coachSettings });
+    ended(w);
+    const finishing = session.finish(ID, w.matches());
+    await flush();
+    w.store.map.get(ID)!.consent = { state: 'hold', sinceMs: 30_000, hostLine: 'm1:mixed:6', answerLine: 'm1:mixed:7' };
+    gate.resolve();
+    await finishing;
+    expect(w.provider.requests).toHaveLength(0);
+    expect(stored(w)).toMatchObject({ phase: 'ended', unchecked: { why: 'held' } });
   });
 });
