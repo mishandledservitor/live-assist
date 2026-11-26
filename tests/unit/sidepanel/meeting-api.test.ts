@@ -367,3 +367,22 @@ describe('captionTurns', () => {
     await expect(closed.api.captionTurns('m1')).rejects.toThrow('no database');
   });
 });
+
+// 023 T024: a coach command for a running meeting goes over the open live port (T020's CoachApi).
+describe('createMeetingApi: postLive', () => {
+  it('posts the command on the open live port and says so', () => {
+    const { api, port } = setup();
+    api.connect(vi.fn(), vi.fn());
+    expect(api.postLive({ type: 'coach/retry', meetingId: 'm1' })).toBe(true);
+    expect(port.postMessage).toHaveBeenCalledExactlyOnceWith({ type: 'coach/retry', meetingId: 'm1' });
+  });
+
+  it('says false, and posts nothing, with no port open or after it is closed', () => {
+    const { api, port } = setup();
+    expect(api.postLive({ type: 'coach/retry', meetingId: 'm1' })).toBe(false);
+    const close = api.connect(vi.fn(), vi.fn());
+    close();
+    expect(api.postLive({ type: 'coach/retry', meetingId: 'm1' })).toBe(false);
+    expect(port.postMessage).not.toHaveBeenCalled();
+  });
+});

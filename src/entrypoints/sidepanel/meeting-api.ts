@@ -16,6 +16,12 @@ import type { MainViewStore } from '../../storage/main-view-store';
 import type { MeetingRepo } from '../../storage/meeting-repo';
 import type { LiveApi } from './hooks/useLive';
 
+/** 023: posts a coach command on the open live port (T020's CoachApi uses it for a running meeting). */
+export interface LivePoster {
+  /** False when no port is open. */
+  postLive(command: Command): boolean;
+}
+
 export interface MeetingApi {
   /** Starts transcribing the tab this panel belongs to. */
   start(language: LanguageMode): Promise<StartResult>;
@@ -122,7 +128,7 @@ function asStartResult(v: unknown): StartResult {
   return { ok: false, error: 'offscreen-failed' };
 }
 
-export function createMeetingApi(deps: MeetingApiDeps): MeetingApi & LiveApi {
+export function createMeetingApi(deps: MeetingApiDeps): MeetingApi & LiveApi & LivePoster {
   /** The open live port, if any: label edits for a running meeting go over it. */
   let livePort: LivePort | null = null;
 
@@ -134,6 +140,11 @@ export function createMeetingApi(deps: MeetingApiDeps): MeetingApi & LiveApi {
   };
 
   return {
+    postLive(command) {
+      if (!livePort) return false;
+      livePort.postMessage(command);
+      return true;
+    },
     async start(language) {
       const tabId = await deps.activeTabId();
       if (tabId === undefined) return { ok: false, error: 'tab-not-capturable' };

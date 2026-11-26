@@ -9,6 +9,7 @@ import { PanelSettingsStore } from '../../storage/panel-settings-store';
 import { chromeAccountApi } from './account-api';
 import { App } from './App';
 import { createChatApi } from './chat-api';
+import { createCoachApi } from './coach-api';
 import { createMeetingApi, type LivePort } from './meeting-api';
 import { createNotesApi } from './notes-api';
 import { chromeSettingsApi } from './settings-api';
@@ -103,6 +104,12 @@ const notes = createNotesApi({
 // 012: the Transcripts screen reads and deletes stored meetings through the same repository.
 const transcripts = createTranscriptsApi({ repo: meetingRepo });
 
+// 023: Coach's commands; a running meeting's go over the live port, so every open panel sees the reply.
+const coach = createCoachApi({
+  sendCommand: (command) => chrome.runtime.sendMessage(command),
+  postLive: (command) => meetings.postLive(command),
+});
+
 const root = document.getElementById('root');
 if (!root) throw new Error('side panel root element missing');
 
@@ -115,6 +122,7 @@ createRoot(root).render(
       chat={chat}
       notes={notes}
       transcripts={transcripts}
+      coach={coach}
     />
   </StrictMode>,
 );

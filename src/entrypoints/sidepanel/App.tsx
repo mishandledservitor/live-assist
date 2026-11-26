@@ -8,8 +8,10 @@ import { hasTranscriptFileLines } from '../../core/export/transcript-file';
 import { isReadyToStart, validateUserName } from '../../core/settings/schema';
 import type { AccountApi } from './account-api';
 import type { ChatApi } from './chat-api';
+import type { CoachApi } from './coach-api';
 import { AccountDetails } from './components/AccountDetails';
 import { AskArea } from './components/AskArea';
+import { CoachStrip } from './components/CoachStrip';
 import { CloseTranscript } from './components/CloseTranscript';
 import { CreditsBadge } from './components/CreditsBadge';
 import { CAPTIONS_PROMPT, DeleteTranscript } from './components/DeleteTranscript';
@@ -23,6 +25,7 @@ import { StatusLine } from './components/StatusLine';
 import { Transcript, type TranscriptHandle } from './components/Transcript';
 import { TranscriptsScreen } from './components/TranscriptsScreen';
 import { useAccount } from './hooks/useAccount';
+import { useCoach } from './hooks/useCoach';
 import { useLive, type LiveApi, type LiveState } from './hooks/useLive';
 import type { MeetingApi } from './meeting-api';
 import type { NotesApi } from './notes-api';
@@ -53,6 +56,7 @@ function MainView({
   badge,
   chat,
   notes,
+  coach,
 }: {
   meetings: MeetingApi & LiveApi;
   live: ReturnType<typeof useLive>;
@@ -75,8 +79,11 @@ function MainView({
   chat?: ChatApi | undefined;
   /** 008: meeting notes; absent, the main view is as before. */
   notes?: NotesApi | undefined;
+  /** 023: Coach; absent, or with no coach view, the main view is as before. */
+  coach?: CoachApi | undefined;
 }) {
   const transcriptRef = useRef<TranscriptHandle>(null);
+  const coachState = useCoach(coach, live);
   // 017 (design decision 103): with Ask off the main view is as without the chat and notes APIs. Unmounting the Ask
   // area stops an answer still arriving (useChat, 014 research R3) and drops a waiting question and unsent text.
   const ask = loaded.settings.askEnabled;
@@ -145,7 +152,20 @@ function MainView({
         badge={badge}
         notes={notesApi && <NotesControl api={notesApi} target={{ kind: 'next' }} reloadKey={meetingId} />}
       />
-      <StatusLine status={live.status} running={running} onFixMic={onFixMic} />
+      <StatusLine
+        status={live.status}
+        running={running}
+        onFixMic={onFixMic}
+        coach={coachState.view}
+        onRetryCoach={() => void coachState.retry()}
+      />
+      {coachState.view && (
+        <CoachStrip
+          view={coachState.view}
+          onSet={(on) => void coachState.set(on)}
+          onJump={(lineId) => transcriptRef.current?.scrollToSegment(lineId)}
+        />
+      )}
       {meetingId === null ? (
         <Transcript
           segments={live.segments}
@@ -199,6 +219,7 @@ function Panel({
   chat,
   notes,
   transcripts,
+  coach,
   loaded,
   onLoaded,
 }: {
@@ -208,6 +229,7 @@ function Panel({
   chat?: ChatApi | undefined;
   notes?: NotesApi | undefined;
   transcripts?: TranscriptsApi | undefined;
+  coach?: CoachApi | undefined;
   loaded: LoadedSettings;
   onLoaded: (loaded: LoadedSettings) => void;
 }) {
@@ -315,6 +337,7 @@ function Panel({
         badge={accountState && <CreditsBadge account={accountState} onOpenAccount={openAccount} />}
         chat={chat}
         notes={notes}
+        coach={coach}
       />
       <SettingsScreen hidden={screen !== 'settings'} onBack={backToMain} headingRef={settingsHeadingRef}>
         <Settings
@@ -346,6 +369,7 @@ export function App({
   chat,
   notes,
   transcripts,
+  coach,
 }: {
   api: SettingsApi;
   meetings: MeetingApi & LiveApi;
@@ -356,6 +380,8 @@ export function App({
   notes?: NotesApi | undefined;
   /** 012: the Transcripts screen; absent, there is no header control for it. */
   transcripts?: TranscriptsApi | undefined;
+  /** 023: Coach; absent, there is no strip. */
+  coach?: CoachApi | undefined;
 }) {
   const [loaded, setLoaded] = useState<LoadedSettings | null>(null);
 
@@ -406,6 +432,7 @@ export function App({
         chat={chat}
         notes={notes}
         transcripts={transcripts}
+        coach={coach}
         loaded={loaded}
         onLoaded={setLoaded}
       />
