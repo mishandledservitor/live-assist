@@ -348,8 +348,8 @@ describe('a command that lands as Stop runs (FR-060, contracts: the table of com
     const base = coachSession(w);
     let abandoned = 0;
     const session = {
-      closeStale: base.closeStale,
-      view: base.view,
+      closeStale: (id: string) => base.closeStale(id),
+      view: (id: string) => base.view(id),
       abandon: (id: string) => {
         abandoned += 1;
         base.abandon(id);
@@ -439,7 +439,11 @@ describe('coach/set off during the Stop flow (FR-061)', () => {
     const base = coachSession(w);
     let abandoned = 0;
     const commands = createCoachCommands({
-      session: { closeStale: base.closeStale, view: base.view, abandon: () => void (abandoned += 1) },
+      session: {
+        closeStale: (id: string) => base.closeStale(id),
+        view: (id: string) => base.view(id),
+        abandon: () => void (abandoned += 1),
+      },
       records: w.store,
       checklists: new CoachChecklistStore(new FakeStorageArea()),
       meetings: { getMeeting: () => Promise.resolve(structuredClone(w.meeting)) },
