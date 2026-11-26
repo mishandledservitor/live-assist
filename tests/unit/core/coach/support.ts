@@ -64,6 +64,49 @@ export const RAW_CHECKLIST = {
   approvedLines: ["If you're not happy within 30 days of your first payment, we refund it in full."],
 } as const;
 
+/** The version-2 variant: due points, a closing minute and descriptions that say what does not count. */
+export const RAW_CHECKLIST_V2 = {
+  version: 2,
+  name: 'Kite club sales call',
+  closingMinute: 12,
+  items: [
+    {
+      id: 'notice',
+      label: 'Transcript notice',
+      who: 'host',
+      description: 'The host says the call is transcribed and read by AI and asks if that is okay.',
+      group: 'Opening',
+    },
+    {
+      id: 'price',
+      label: 'Price said',
+      who: 'host',
+      description: 'The host states the monthly price as a figure.',
+      group: 'Price',
+      mustHit: true,
+      dueBy: 10,
+    },
+    {
+      id: 'next-step',
+      label: 'Dated next step',
+      who: 'other',
+      description: "The other party agrees to a next step on a named day. Agreeing to 'talk soon' does not count.",
+      group: 'Next step',
+      mustHit: true,
+      dueBy: 'end',
+    },
+    {
+      id: 'kite-size',
+      label: 'Kite size',
+      who: 'other',
+      description: 'The other party says which size of kite they fly.',
+    },
+  ],
+  consent: { item: 'notice', host: ['transcrib', '\\bai\\b', '\\bok(ay)?\\b|all right|alright'] },
+  neverSay: [],
+  approvedLines: [],
+} as const;
+
 /** The parsed test checklist, or a variant of it. */
 export function parsed(raw: unknown = structuredClone(RAW_CHECKLIST)): Checklist {
   const result = parseChecklist(raw);

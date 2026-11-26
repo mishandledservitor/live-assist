@@ -1,7 +1,8 @@
 // 022 T005, T013 (contracts/checklist-format.md): a checklist file is returned whole or refused with every problem.
 import { describe, expect, it } from 'vitest';
 import { parseChecklist } from '@/core/coach/checklist';
-import { RAW_CHECKLIST } from './support';
+import { readFileSync } from 'node:fs';
+import { RAW_CHECKLIST, RAW_CHECKLIST_V2 } from './support';
 
 const clone = () =>
   structuredClone(RAW_CHECKLIST) as unknown as Record<string, unknown> & {
@@ -44,8 +45,8 @@ describe('parseChecklist', () => {
     expect(errorsOf(value)).toHaveLength(1);
   });
 
-  it('refuses another version', () => {
-    expect(errorsOf({ ...clone(), version: 2 })).toEqual([expect.stringContaining('version')]);
+  it.each([0, 3, '2', null])('refuses the version %j', (version) => {
+    expect(errorsOf({ ...clone(), version })).toEqual([expect.stringContaining('version')]);
   });
 
   it('refuses an empty item list', () => {
@@ -125,5 +126,106 @@ describe('parseChecklist', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.errors.length).toBeGreaterThanOrEqual(3);
     expect('checklist' in result).toBe(false);
+  });
+});
+
+// 023 T003 (contracts/checklist-format.md "New in version 2", FR-022, SC-004).
+const cloneV2 = () =>
+  structuredClone(RAW_CHECKLIST_V2) as unknown as Record<string, unknown> & {
+    items: Record<string, unknown>[];
+  };
+
+describe('parseChecklist, version 2', () => {
+  it('reads a version-2 file with due points and a closing minute', () => {
+    const result = parseChecklist(cloneV2());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.checklist.version).toBe(2);
+    expect(result.checklist.closingMinute).toBe(12);
+    expect(result.checklist.items.map((i) => i.dueBy)).toEqual([null, 10, 'end', null]);
+  });
+
+  it('accepts a version-2 file with neither field, and the limits of both fields', () => {
+    const raw = cloneV2();
+    for (const item of raw.items) delete item.dueBy;
+    delete raw.closingMinute;
+    expect(errorsOf(raw)).toEqual([]);
+    const edges = cloneV2();
+    edges.closingMinute = 240;
+    edges.items[1]!.dueBy = 1;
+    edges.items[2]!.dueBy = 240;
+    expect(errorsOf(edges)).toEqual([]);
+    edges.closingMinute = 1;
+    expect(errorsOf(edges)).toEqual([]);
+  });
+
+  it('reads a version-1 file as before, with no due point and no closing minute', () => {
+    const result = parseChecklist(clone());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.checklist.version).toBe(1);
+    expect(result.checklist.closingMinute).toBeNull();
+    expect(result.checklist.items.every((i) => i.dueBy === null)).toBe(true);
+  });
+
+  it('reads the version-1 fixture of 022 to the same value plus dueBy and closingMinute null (SC-004)', () => {
+    const text = readFileSync(new URL('../../../fixtures/coach/checklist.json', import.meta.url), 'utf8');
+    const raw = JSON.parse(text) as { items: Record<string, unknown>[] };
+    const result = parseChecklist(raw);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const { closingMinute, items, ...rest } = result.checklist;
+    expect(closingMinute).toBeNull();
+    expect(items).toHaveLength(raw.items.length);
+    for (const item of items) {
+      const { dueBy, ...fields } = item;
+      expect(dueBy).toBeNull();
+      const source = raw.items.find((r) => r.id === item.id)!;
+      expect(fields).toEqual({ ...source, group: source.group ?? null, mustHit: source.mustHit === true });
+    }
+    expect(rest.version).toBe(1);
+  });
+
+  it('refuses dueBy under version 1, naming the field and the point', () => {
+    const raw = clone();
+    raw.items[0]!.dueBy = 5;
+    expect(errorsOf(raw)).toEqual(['items[0] (notice): dueBy needs version 2.']);
+  });
+
+  it('refuses closingMinute under version 1', () => {
+    const raw = { ...clone(), closingMinute: 10 };
+    expect(errorsOf(raw)).toEqual(['closingMinute needs version 2.']);
+  });
+
+  it('refuses dueBy on a point that is not must-hit', () => {
+    const raw = cloneV2();
+    raw.items[3]!.dueBy = 5;
+    expect(errorsOf(raw)).toEqual(['items[3] (kite-size): dueBy needs mustHit to be true.']);
+    delete raw.items[3]!.dueBy;
+    raw.items[1]!.mustHit = false;
+    expect(errorsOf(raw)).toEqual(['items[1] (price): dueBy needs mustHit to be true.']);
+    delete raw.items[1]!.mustHit;
+    expect(errorsOf(raw)).toEqual(['items[1] (price): dueBy needs mustHit to be true.']);
+  });
+
+  it.each([0, 241, 1.5, -3, '10', 'End', null, true])('refuses the dueBy %j', (dueBy) => {
+    const raw = cloneV2();
+    raw.items[1]!.dueBy = dueBy;
+    expect(errorsOf(raw)).toEqual([
+      'items[1] (price): dueBy must be a whole number of minutes from 1 to 240, or "end".',
+    ]);
+  });
+
+  it.each([0, 241, 1.5, '12', null])('refuses the closingMinute %j', (closingMinute) => {
+    expect(errorsOf({ ...cloneV2(), closingMinute })).toEqual([
+      'closingMinute must be a whole number of minutes from 1 to 240.',
+    ]);
+  });
+
+  it('reports a wrong dueBy together with the other problems of the file', () => {
+    const raw = cloneV2();
+    raw.items[1]!.dueBy = 0;
+    raw.items[0]!.label = '';
+    expect(errorsOf(raw)).toHaveLength(2);
   });
 });

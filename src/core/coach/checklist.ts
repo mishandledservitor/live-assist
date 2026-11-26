@@ -15,6 +15,11 @@ export interface ChecklistItem {
   group: string | null;
   /** Still open two minutes into the conversation: a warning, not an ordinary open item (FR-006). */
   mustHit: boolean;
+  /**
+   * Version 2, must-hit items only: the minute at which the item is overdue if still open, or `'end'` for an item that
+   * belongs at the close of the call (023 FR-022). Null: the 022 rule, overdue two minutes into the conversation.
+   */
+  dueBy: number | 'end' | null;
 }
 
 export type NeverSayEntry = { id: string; label: string; correct: string | null } & (
@@ -29,18 +34,21 @@ export interface ConsentEntry {
 }
 
 export interface Checklist {
-  version: 1;
+  version: 1 | 2;
   name: string;
   items: ChecklistItem[];
   consent: ConsentEntry | null;
   neverSay: NeverSayEntry[];
   /** Sentences the script tells the host to say; no never-say pattern may match one. */
   approvedLines: string[];
+  /** Version 2: the minute from which the call is treated as closing (023 FR-022). Null when the file gives none. */
+  closingMinute: number | null;
 }
 
 export type ParsedChecklist = { ok: true; checklist: Checklist } | { ok: false; errors: string[] };
 
 const ID = /^[A-Za-z0-9-]{1,40}$/;
+const isMinute = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 240;
 
 /** Every pattern in a checklist is matched without regard to case. Throws on a source that does not compile. */
 export function compilePattern(source: string): RegExp {
@@ -69,7 +77,15 @@ function compiles(source: unknown): source is string {
 export function parseChecklist(value: unknown): ParsedChecklist {
   if (!isRecord(value)) return { ok: false, errors: ['The checklist must be a JSON object.'] };
   const errors: string[] = [];
-  if (value.version !== 1) errors.push('version must be 1.');
+  const knownVersion = value.version === 1 || value.version === 2;
+  if (!knownVersion) errors.push('version must be 1 or 2.');
+  let closingMinute: number | null = null;
+  if (value.closingMinute !== undefined) {
+    if (value.version === 1) errors.push('closingMinute needs version 2.');
+    else if (!isMinute(value.closingMinute))
+      errors.push('closingMinute must be a whole number of minutes from 1 to 240.');
+    else closingMinute = value.closingMinute;
+  }
   if (!isText(value.name, 80)) errors.push('name must be 1 to 80 characters.');
 
   const items: ChecklistItem[] = [];
@@ -90,6 +106,14 @@ export function parseChecklist(value: unknown): ParsedChecklist {
     if (raw.group !== undefined && !isText(raw.group, 40)) errors.push(`${name}: group must be 1 to 40 characters.`);
     if (raw.mustHit !== undefined && typeof raw.mustHit !== 'boolean')
       errors.push(`${name}: mustHit must be true or false.`);
+    let dueBy: number | 'end' | null = null;
+    if (raw.dueBy !== undefined) {
+      if (value.version === 1) errors.push(`${name}: dueBy needs version 2.`);
+      else if (raw.mustHit !== true) errors.push(`${name}: dueBy needs mustHit to be true.`);
+      else if (raw.dueBy !== 'end' && !isMinute(raw.dueBy))
+        errors.push(`${name}: dueBy must be a whole number of minutes from 1 to 240, or "end".`);
+      else dueBy = raw.dueBy;
+    }
     if (typeof raw.id === 'string') itemIds.add(raw.id);
     if (errors.length > before) return;
     items.push({
@@ -99,6 +123,7 @@ export function parseChecklist(value: unknown): ParsedChecklist {
       description: raw.description as string,
       group: (raw.group as string | undefined) ?? null,
       mustHit: raw.mustHit === true,
+      dueBy,
     });
   });
 
@@ -173,5 +198,16 @@ export function parseChecklist(value: unknown): ParsedChecklist {
   }
 
   if (errors.length > 0) return { ok: false, errors };
-  return { ok: true, checklist: { version: 1, name: value.name as string, items, consent, neverSay, approvedLines } };
+  return {
+    ok: true,
+    checklist: {
+      version: value.version as 1 | 2,
+      name: value.name as string,
+      items,
+      consent,
+      neverSay,
+      approvedLines,
+      closingMinute,
+    },
+  };
 }
