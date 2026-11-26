@@ -1,13 +1,18 @@
 // The offscreen document's job (research R5): it owns audio, sockets and DB writes for the one running meeting,
 // so transcription survives the side panel closing (FR-018). The service worker drives it with offscreen/begin|end;
 // side panels follow it over the `live` port (contracts/extension-messages.md).
+import { coachLines } from '../../core/coach/lines';
+import type { LineMatches } from '../../core/coach/match';
 import { MEET_PORT_NAME } from '../../core/messaging/meet-bridge';
 import {
   createReceiver,
   LIVE_PORT_NAME,
+  parseCommand,
+  parseCoachView,
   parseInternal,
   parseLabelCommand,
   type BeginResult,
+  type Command,
   type EndResult,
   type InternalMessage,
   type LiveEvent,
@@ -23,6 +28,8 @@ import {
 import { initialStatus } from '../../core/status/status';
 import type { EndReason } from '../../core/transcript/model';
 import type { TranscriptionProvider } from '../../core/transcription/provider';
+import { createCoachBeat, type CoachBeat } from './coach-beat';
+import { createMatcher, type MatcherWorker } from './coach-matcher';
 
 /** Crash recovery (T076): meetings still open when no runtime is live were cut off by a crash. */
 export interface CrashRecovery {
@@ -37,8 +44,15 @@ export interface HostDeps {
   /** The meeting's mixed tab + mic source; it opens the forwarded (single-use) tab stream id. */
   sourceFor(tabStreamId: string): MixedFrameSource;
   now(): number;
-  /** Tells the service worker the meeting ended without it asking (offscreen/ended). */
-  notifyEnded(reason: EndReason): void;
+  /** Tells the service worker the meeting ended without it asking (offscreen/ended), with Coach's final matches if it had any. */
+  notifyEnded(reason: EndReason, coachMatches?: LineMatches): void;
+  /** 023: what Coach needs here. Absent, a meeting that asks for Coach runs without it. */
+  coach?: {
+    /** Starts the pattern worker (a module worker of the extension's own origin). */
+    spawnMatcher: () => MatcherWorker;
+    /** To the service worker: a `coach/beat` or a panel's coach command; resolves its reply. */
+    send: (message: unknown) => Promise<unknown>;
+  };
   /** e2e builds: sees each frame pair entering the mixer, mic already gated (002 T054). */
   onMixerInput?: MeetingRuntimeDeps['onMixerInput'];
 }
@@ -54,6 +68,15 @@ export interface HostPort {
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** The coach commands that change a running meeting, which a panel may send on the live port to be relayed to every panel. */
+const RELAYED_COACH_COMMANDS: readonly Command['type'][] = [
+  'coach/set',
+  'coach/ruling',
+  'coach/doubt',
+  'coach/dismiss-slip',
+  'coach/retry',
+];
+
 function urlOrNull(url: string): URL | null {
   try {
     return new URL(url);
@@ -65,12 +88,15 @@ function urlOrNull(url: string): URL | null {
 export function createOffscreenHost(deps: HostDeps) {
   const messages = createReceiver(parseInternal);
   const labelCommands = createReceiver(parseLabelCommand);
+  const panelCommands = createReceiver(parseCommand);
   const ports = new Set<HostPort>();
   const platformListeners = new Set<(port: HostPort) => void>();
   let runtime: MeetingRuntime | null = null;
   let running = false;
   /** Set when the service worker asked for the end, so only a self-inflicted end is reported back. */
   let endRequested = false;
+  /** 023: the coach's clock for the running meeting, when it began with Coach. */
+  let coachBeat: CoachBeat | null = null;
 
   const broadcast = (e: LiveEvent) => {
     for (const p of ports) p.postMessage(e);
@@ -104,10 +130,15 @@ export function createOffscreenHost(deps: HostDeps) {
         speakerNameMappings: m.speakerNameMappings,
         cleanTranscript: m.cleanTranscript,
       });
-      void next.whenEnded().then((reason) => {
+      startCoach(m, next);
+      void next.whenEnded().then(async (reason) => {
         if (runtime !== next) return;
         running = false;
-        if (!endRequested) deps.notifyEnded(reason);
+        if (endRequested) return;
+        // The matches over the finished meeting go with the notice, made before the pattern worker is stopped.
+        const coachMatches = await coachBeat?.finish();
+        if (coachMatches) deps.notifyEnded(reason, coachMatches);
+        else deps.notifyEnded(reason);
       });
       return { ok: true };
     } catch (e) {
@@ -116,15 +147,63 @@ export function createOffscreenHost(deps: HostDeps) {
     }
   }
 
+  /** The clock of a meeting that began with Coach: a pattern worker, a beat, nothing else (research R1, R11). */
+  function startCoach(m: Extract<InternalMessage, { type: 'offscreen/begin' }>, from: MeetingRuntime): void {
+    coachBeat?.stop();
+    coachBeat = null;
+    if (!m.coach || !deps.coach) return;
+    const { spawnMatcher, send } = deps.coach;
+    const { timing, patterns } = m.coach;
+    const matcher = createMatcher({
+      spawn: spawnMatcher,
+      patterns,
+      limitMs: timing.matchLimitMs,
+      timers: { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as number) },
+    });
+    coachBeat = createCoachBeat({
+      meetingId: m.meetingId,
+      send,
+      broadcast,
+      matcher,
+      // The user's settled lines: ids and texts, for the pattern worker. The meeting clock is this document's own.
+      lines: (final) => {
+        const { meeting, segments } = from.snapshot();
+        if (!meeting) return [];
+        const nowMs = final ? Number.POSITIVE_INFINITY : Math.max(0, deps.now() - meeting.startedAt);
+        return coachLines(meeting, segments, nowMs, timing.settleMs)
+          .filter((line) => line.role === 'host')
+          .map(({ id, text }) => ({ id, text }));
+      },
+      namesWorking: () => {
+        const state = from.snapshot().status.speakerNames.state;
+        return state !== 'unavailable' && state !== 'degraded';
+      },
+      timing,
+    });
+    coachBeat.start();
+  }
+
   async function end(m: Extract<InternalMessage, { type: 'offscreen/end' }>): Promise<EndResult> {
     endRequested = true;
     await runtime?.end(m.reason);
     running = false;
-    return { ok: true };
+    // After the runtime has ended and before the pattern worker is stopped (contracts/coach-messages.md).
+    const coachMatches = await coachBeat?.finish();
+    return coachMatches ? { ok: true, coachMatches } : { ok: true };
   }
 
   function snapshot(): LiveSnapshot {
     return runtime?.snapshot() ?? { meeting: null, segments: [], partials: [], status: initialStatus() };
+  }
+
+  /** A panel's coach command on the live port: to the service worker, and its reply to every panel (FR-015, the two-panel rule). */
+  function relayCoachCommand(command: Command): void {
+    const beat = coachBeat;
+    if (!beat || !deps.coach || !RELAYED_COACH_COMMANDS.includes(command.type)) return;
+    void deps.coach
+      .send(command)
+      .then((reply) => beat.relay(parseCoachView(reply)))
+      .catch(() => undefined);
   }
 
   return {
@@ -154,9 +233,19 @@ export function createOffscreenHost(deps: HostDeps) {
       // The runtime ignores commands for another meeting; with none running there is nothing to edit live.
       port.onMessage?.addListener((raw) => {
         const c = labelCommands.accept(raw);
-        if (c && running) void runtime?.command(c);
+        if (c) {
+          if (running) void runtime?.command(c);
+          return;
+        }
+        // 023: a coach command from a panel is relayed (not a label command, so the receiver above counted it once).
+        const command = panelCommands.accept(raw);
+        if (command) relayCoachCommand(command);
       });
-      port.postMessage({ type: 'live/snapshot', ...snapshot() } satisfies LiveEvent);
+      port.postMessage({
+        type: 'live/snapshot',
+        ...snapshot(),
+        ...(coachBeat ? { coach: coachBeat.latestView() } : {}),
+      } satisfies LiveEvent);
     },
   };
 }

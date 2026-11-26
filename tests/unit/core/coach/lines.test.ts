@@ -54,6 +54,12 @@ describe('coachLines', () => {
     expect(coachLines(MEETING, segments, 9000 + DEADLINE).map((l) => l.ref)).toEqual(['L1', 'L2', 'L3']);
   });
 
+  it('takes the time a line needs to settle as a fourth argument (023 T018: the e2e build shortens it), 10 seconds by default', () => {
+    expect(coachLines(MEETING, segments, 4000 + 1000, 1000).map((l) => l.ref)).toEqual(['L1']);
+    expect(coachLines(MEETING, segments, 4000 + 999, 1000)).toEqual([]);
+    expect(coachLines(MEETING, segments, 4000 + DEADLINE).map((l) => l.ref)).toEqual(['L1']);
+  });
+
   it('never returns a pending line, however old', () => {
     expect(coachLines(MEETING, segments, 10_000_000).map((l) => l.ref)).toEqual(['L1', 'L2', 'L3']);
   });

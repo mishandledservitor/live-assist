@@ -44,12 +44,16 @@ export const LINE_REF = /^L\d+(?:\.w\d+)?$/;
 
 /**
  * The settled lines at `nowMs` on the meeting clock, in transcript order: past the resolve deadline (the 10 seconds
- * after which only a correction by hand changes a line) and not pending.
+ * after which only a correction by hand changes a line) and not pending. `settleMs` is that deadline; only the e2e build
+ * sets another (023 R13).
  */
-export function coachLines(meeting: MeetingLabels, segments: readonly TranscriptSegment[], nowMs: number): CoachLine[] {
-  return sortSegments(
-    segments.filter((s) => !s.labelPending && nowMs >= s.endMs + ATTRIBUTION.RESOLVE_DEADLINE_MS),
-  ).map((segment) => {
+export function coachLines(
+  meeting: MeetingLabels,
+  segments: readonly TranscriptSegment[],
+  nowMs: number,
+  settleMs: number = ATTRIBUTION.RESOLVE_DEADLINE_MS,
+): CoachLine[] {
+  return sortSegments(segments.filter((s) => !s.labelPending && nowMs >= s.endMs + settleMs)).map((segment) => {
     const shown = displayLabel(segment, meeting);
     const ref = lineRef(segment.id);
     const text = displayText(segment).replace(/\s*[\r\n]+\s*/g, ' ');
