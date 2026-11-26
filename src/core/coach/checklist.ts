@@ -110,6 +110,35 @@ export function approvedLineClashes(checklist: Pick<Checklist, 'neverSay' | 'app
   return errors;
 }
 
+/**
+ * A parsed checklist written back in the file's own form, so a stored copy can be read again with `parseChecklistShape`
+ * (the stored value is checked when it is read, 023 FR-006). Runs no pattern.
+ */
+export function checklistToFile(checklist: Checklist): Record<string, unknown> {
+  return {
+    version: checklist.version,
+    name: checklist.name,
+    ...(checklist.closingMinute !== null ? { closingMinute: checklist.closingMinute } : {}),
+    items: checklist.items.map((item) => ({
+      id: item.id,
+      label: item.label,
+      who: item.who,
+      description: item.description,
+      ...(item.group !== null ? { group: item.group } : {}),
+      ...(item.mustHit ? { mustHit: true } : {}),
+      ...(item.dueBy !== null ? { dueBy: item.dueBy } : {}),
+    })),
+    ...(checklist.consent ? { consent: { item: checklist.consent.item, host: [...checklist.consent.host] } } : {}),
+    neverSay: checklist.neverSay.map((entry) => ({
+      id: entry.id,
+      label: entry.label,
+      ...(entry.correct !== null ? { correct: entry.correct } : {}),
+      ...(entry.kind === 'pattern' ? { pattern: entry.pattern } : { description: entry.description }),
+    })),
+    approvedLines: [...checklist.approvedLines],
+  };
+}
+
 /** The shape and the approved-lines rule together: the whole of 022's validator. Runs patterns. */
 export function parseChecklist(value: unknown): ParsedChecklist {
   const shape = readShape(value);

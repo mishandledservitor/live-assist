@@ -29,6 +29,17 @@ export const DEFAULT_CHAT_SETTINGS: Readonly<ChatSettings> = Object.freeze({
   setupComplete: false,
 });
 
+/**
+ * 023 FR-001, FR-002 (decision 116, a reading awaiting the owner): Coach's own switch and the provider that receives its
+ * requests. No key and no model: a key is stored once per provider (FR-003) and Coach's model is fixed (FR-004).
+ */
+export interface CoachSettings {
+  enabled: boolean;
+  provider: ChatProviderId;
+}
+
+export const DEFAULT_COACH_SETTINGS: Readonly<CoachSettings> = Object.freeze({ enabled: false, provider: 'openai' });
+
 export interface Settings {
   schemaVersion: 1;
   userName: string;
@@ -46,6 +57,8 @@ export interface Settings {
   showMeetCaptions: boolean;
   /** 017 FR-001 (design decision 103): Settings → Questions → Ask questions about the meeting. Default on. */
   askEnabled: boolean;
+  /** 023 FR-001: Settings → Coach. Off by default. */
+  coach: CoachSettings;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
@@ -60,6 +73,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   cleanTranscript: true,
   showMeetCaptions: false,
   askEnabled: true,
+  coach: DEFAULT_COACH_SETTINGS,
 });
 
 export const MAX_USER_NAME_LENGTH = 60;
@@ -79,7 +93,14 @@ const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fa
 /** Reads whatever is stored, field by field, falling back to defaults; unknown fields are dropped. */
 export function parseSettings(raw: unknown): Settings {
   const d = DEFAULT_SETTINGS;
-  if (!isRecord(raw)) return { ...d, keyterms: [], speakerNameMappings: [], chat: parseChatSettings(undefined) };
+  if (!isRecord(raw))
+    return {
+      ...d,
+      keyterms: [],
+      speakerNameMappings: [],
+      chat: parseChatSettings(undefined),
+      coach: parseCoachSettings(undefined),
+    };
   return {
     schemaVersion: 1,
     userName: typeof raw.userName === 'string' ? raw.userName : d.userName,
@@ -92,6 +113,16 @@ export function parseSettings(raw: unknown): Settings {
     cleanTranscript: bool(raw.cleanTranscript, d.cleanTranscript),
     showMeetCaptions: bool(raw.showMeetCaptions, d.showMeetCaptions),
     askEnabled: bool(raw.askEnabled, d.askEnabled),
+    coach: parseCoachSettings(raw.coach),
+  };
+}
+
+/** Field by field with defaults; only the two known fields survive, so nothing key-shaped can (023 FR-003). */
+export function parseCoachSettings(raw: unknown): CoachSettings {
+  const coach = isRecord(raw) ? raw : {};
+  return {
+    enabled: bool(coach.enabled, DEFAULT_COACH_SETTINGS.enabled),
+    provider: coach.provider === 'openai' || coach.provider === 'anthropic' ? coach.provider : 'openai',
   };
 }
 
