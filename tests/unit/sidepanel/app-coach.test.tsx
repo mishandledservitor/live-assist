@@ -131,6 +131,29 @@ describe('App: the coach strip (FR-028)', () => {
     await waitFor(() => expect(api.retry).toHaveBeenCalledWith('m1', { live: true }));
   });
 
+  it('Dismiss, They agreed and Dealt with reach the api for the running meeting, over the live port', async () => {
+    const r = running(null);
+    const { api } = fakeCoachApi();
+    render(<App api={ready()} meetings={r.meetings} coach={api} />);
+    await waitFor(() => expect(r.meetings.connect).toHaveBeenCalled());
+    const view = coachViewFixture({
+      status: 'hold',
+      slip: { entry: 'e', label: 'Slip label', correct: null, lineId: 'm1:mixed:1', atMs: 2000 },
+      slipCount: 1,
+      doubts: [{ key: 'm1:mixed:1 words', text: 'A doubt', lineId: 'm1:mixed:1', atMs: 2000, dealtWith: false }],
+    });
+    act(() => r.snapshot(view));
+    const strip = within(screen.getByRole('region', { name: 'Coach' }));
+    fireEvent.click(strip.getByRole('button', { name: 'Dismiss' }));
+    fireEvent.click(strip.getByRole('button', { name: 'They agreed' }));
+    fireEvent.click(strip.getByRole('button', { name: 'Doubts: 1' }));
+    fireEvent.click(strip.getByRole('button', { name: 'Dealt with' }));
+    await waitFor(() => expect(api.doubt).toHaveBeenCalled());
+    expect(api.dismissSlip).toHaveBeenCalledWith('m1', { live: true });
+    expect(api.ruling).toHaveBeenCalledWith('m1', 'agreed', { live: true });
+    expect(api.doubt).toHaveBeenCalledWith('m1', 'm1:mixed:1 words', true, { live: true });
+  });
+
   it('a stopped meeting shows the strip from coach/view', async () => {
     const view = coachViewFixture({ status: 'ended' });
     const { api } = fakeCoachApi({ views: { m1: view } });

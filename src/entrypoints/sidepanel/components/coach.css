@@ -86,3 +86,34 @@
 .coach-is-next .coach-label {
   font-weight: 600;
 }
+
+.coach-slip {
+  margin: 4px 0;
+  padding: 4px 6px;
+  border: 1px solid var(--error);
+  border-radius: 6px;
+  color: var(--error);
+  font-weight: 600;
+}
+
+.coach-slip button {
+  font-size: 12px;
+}
+
+.coach-note {
+  margin: 4px 0;
+  color: var(--muted);
+}
+
+.coach-doubts {
+  margin-top: 6px;
+}
+
+.coach-doubt-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.coach-suggestion {
+  margin: 6px 0 2px;
+}

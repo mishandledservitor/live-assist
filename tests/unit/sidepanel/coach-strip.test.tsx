@@ -19,10 +19,16 @@ const item = (id: string, over: Partial<ViewItem> = {}): ViewItem => ({
 });
 
 function strip(view: CoachView, over: Partial<CoachStripProps> = {}) {
-  const onSet = vi.fn();
-  const onJump = vi.fn();
-  render(<CoachStrip view={view} onSet={onSet} onJump={onJump} {...over} />);
-  return { onSet, onJump };
+  const calls = {
+    onSet: vi.fn(),
+    onJump: vi.fn(),
+    onDismissSlip: vi.fn(),
+    onRuling: vi.fn(),
+    onDoubt: vi.fn(),
+    onRetry: vi.fn(),
+  };
+  render(<CoachStrip view={view} {...calls} {...over} />);
+  return calls;
 }
 const region = () => screen.getByRole('region', { name: 'Coach' });
 const rows = () => [...region().querySelectorAll('li.coach-item')];
@@ -155,5 +161,354 @@ describe('CoachStrip: the points (T4, T5, FR-029, FR-030)', () => {
     const roles = new Set([...region().querySelectorAll('*')].map((e) => e.getAttribute('tabindex')));
     expect(roles.has('0')).toBe(false);
     expect(roles.has('-1')).toBe(false);
+  });
+});
+
+// 023 T025 (FR-014, FR-026, FR-033 to FR-036, FR-038, FR-059; contracts/coach-ui.md T6 to T14, P1 to P9): the slip warning,
+// the doubts, the suggestion, the ruling question and each line that says Coach is held back.
+describe('CoachStrip: the slip warning (T6 to T8)', () => {
+  const slip = (over: Partial<NonNullable<CoachView['slip']>> = {}) => ({
+    entry: 'refund',
+    label: 'refund within 30 days',
+    correct: '14 days',
+    lineId: 'm1:mixed:7',
+    atMs: 95_000,
+    ...over,
+  });
+
+  it("says what not to say and the correct figure, with the line's time as a link, as the strip's one alert", () => {
+    const { onJump } = strip(coachViewFixture({ slip: slip(), slipCount: 1 }));
+    const alert = within(region()).getByRole('alert');
+    expect(alert.textContent).toContain("Don't say: refund within 30 days. Correct: 14 days.");
+    fireEvent.click(within(alert).getByRole('link', { name: '01:35' }));
+    expect(onJump).toHaveBeenCalledExactlyOnceWith('m1:mixed:7');
+    expect(within(region()).getAllByRole('alert')).toHaveLength(1);
+  });
+
+  it('without a correct figure it says only what not to say', () => {
+    strip(coachViewFixture({ slip: slip({ correct: null }), slipCount: 1 }));
+    const alert = within(region()).getByRole('alert');
+    expect(alert.textContent).toContain("Don't say: refund within 30 days.");
+    expect(alert.textContent).not.toContain('Correct');
+  });
+
+  it('Dismiss clears it through the command', () => {
+    const { onDismissSlip } = strip(coachViewFixture({ slip: slip(), slipCount: 1 }));
+    fireEvent.click(within(within(region()).getByRole('alert')).getByRole('button', { name: 'Dismiss' }));
+    expect(onDismissSlip).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no alert without a slip', () => {
+    strip(coachViewFixture());
+    expect(within(region()).queryByRole('alert')).toBeNull();
+    expect(within(region()).queryByRole('button', { name: 'Dismiss' })).toBeNull();
+  });
+
+  it('counts slips from the second on, even after the latest was dismissed', () => {
+    strip(coachViewFixture({ slip: null, slipCount: 3 }));
+    expect(within(region()).getByText('3 slips')).toBeTruthy();
+    expect(within(region()).queryByRole('alert')).toBeNull();
+  });
+
+  it('shows no count for a single slip: the warning itself is it', () => {
+    strip(coachViewFixture({ slip: slip(), slipCount: 1 }));
+    expect(region().textContent).not.toMatch(/\d+ slips?/);
+  });
+});
+
+describe('CoachStrip: doubts (T9, T10)', () => {
+  const doubt = (key: string, text: string, atMs: number, dealtWith = false) => ({
+    key,
+    text,
+    lineId: `m1:mixed:${key}`,
+    atMs,
+    dealtWith,
+  });
+  const doubts = [
+    doubt('3', 'They may not afford the monthly price.', 65_000),
+    doubt('5', 'Unsure about the date.', 125_000, true),
+  ];
+
+  it('shows the number of open doubts on a button, with the list closed while the call runs', () => {
+    strip(coachViewFixture({ doubts }));
+    const button = within(region()).getByRole('button', { name: 'Doubts: 1' });
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(within(region()).queryByText(/afford/)).toBeNull();
+  });
+
+  it('pressing it opens and closes the list: each open doubt with its words, its time as a link and Dealt with', () => {
+    const { onJump, onDoubt } = strip(coachViewFixture({ doubts }));
+    const button = within(region()).getByRole('button', { name: 'Doubts: 1' });
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    const row = within(region())
+      .getByText(/afford/)
+      .closest('li')!;
+    expect(row.textContent).toContain('They may not afford the monthly price. 01:05');
+    fireEvent.click(within(row).getByRole('link', { name: '01:05' }));
+    expect(onJump).toHaveBeenCalledExactlyOnceWith('m1:mixed:3');
+    fireEvent.click(within(row).getByRole('button', { name: 'Dealt with' }));
+    expect(onDoubt).toHaveBeenCalledExactlyOnceWith('3', true);
+    expect(within(region()).queryByText(/Unsure about the date/)).toBeNull();
+    fireEvent.click(button);
+    expect(within(region()).queryByText(/afford/)).toBeNull();
+  });
+
+  it('lists the open doubts without asking when the view says so (from the closing minute)', () => {
+    strip(coachViewFixture({ doubts, doubtsListed: true }));
+    expect(within(region()).getByText(/afford/)).toBeTruthy();
+    expect(within(region()).getByRole('button', { name: 'Doubts: 1' }).getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('reads Doubts: 0 once every doubt is dealt with, and with none', () => {
+    strip(coachViewFixture({ doubts: [doubt('5', 'Unsure.', 1000, true)] }));
+    expect(within(region()).getByRole('button', { name: 'Doubts: 0' })).toBeTruthy();
+    cleanup();
+    strip(coachViewFixture());
+    expect(within(region()).getByRole('button', { name: 'Doubts: 0' })).toBeTruthy();
+  });
+});
+
+describe('CoachStrip: the suggestion (T11)', () => {
+  it("with a line: Try, the words and the line's time as a link", () => {
+    const { onJump } = strip(
+      coachViewFixture({
+        suggestion: { text: 'Ask about the date.', lineId: 'm1:mixed:9', atMs: 185_000, fromNotes: false },
+      }),
+    );
+    const line = within(region()).getByText(/^Try:/);
+    expect(line.textContent).toBe('Try: Ask about the date. 03:05');
+    fireEvent.click(within(line).getByRole('link', { name: '03:05' }));
+    expect(onJump).toHaveBeenCalledExactlyOnceWith('m1:mixed:9');
+  });
+
+  it('from the notes: From your notes, the words and no time', () => {
+    strip(coachViewFixture({ suggestion: { text: 'Mention the pilot.', lineId: null, atMs: null, fromNotes: true } }));
+    const line = within(region()).getByText(/^From your notes:/);
+    expect(line.textContent).toBe('From your notes: Mention the pilot.');
+    expect(within(line).queryByRole('link')).toBeNull();
+  });
+
+  it('shows at most one, and nothing without one', () => {
+    strip(coachViewFixture());
+    expect(region().textContent).not.toMatch(/Try:|From your notes:/);
+  });
+});
+
+describe('CoachStrip: consent (T12, T13)', () => {
+  it('a hold asks whether they agreed, with the two answers, and nothing else of the kind', () => {
+    const { onRuling } = strip(coachViewFixture({ status: 'hold' }));
+    expect(region().textContent).toContain('They may have said no to the transcript. Did they agree?');
+    fireEvent.click(within(region()).getByRole('button', { name: 'They agreed' }));
+    fireEvent.click(within(region()).getByRole('button', { name: 'They declined' }));
+    expect(onRuling.mock.calls).toEqual([['agreed'], ['declined']]);
+    expect(within(region()).queryByRole('alert')).toBeNull();
+  });
+
+  it('without a hold the question is not asked, whatever else is on the strip', () => {
+    for (const status of ['on', 'off', 'paused', 'at-limit', 'waiting-for-you'] as const) {
+      cleanup();
+      strip(coachViewFixture({ status }));
+      expect(region().textContent).not.toContain('They may have said no');
+      expect(within(region()).queryByRole('button', { name: 'They agreed' })).toBeNull();
+    }
+  });
+
+  it('after a decline the strip says Coach is off for the call and to press Stop', () => {
+    strip(coachViewFixture({ status: 'declined' }));
+    expect(region().textContent).toContain(
+      'They declined. Coach is off for this call. Press Stop to turn the transcript off.',
+    );
+    expect(within(region()).queryByRole('button', { name: 'They agreed' })).toBeNull();
+  });
+});
+
+describe('CoachStrip: the lines that say Coach is held back (T14, P1 to P9)', () => {
+  it('T14: speaker names are not working', () => {
+    strip(coachViewFixture({ namesWorking: false }));
+    expect(region().textContent).toContain("Coach can't tell who is speaking until speaker names work.");
+    cleanup();
+    strip(coachViewFixture({ namesWorking: true }));
+    expect(region().textContent).not.toContain("can't tell who is speaking");
+  });
+
+  const paused = (
+    provider: string,
+    reason: NonNullable<CoachView['paused']>['reason'],
+    retry: boolean,
+    status: CoachView['status'],
+  ) => coachViewFixture({ provider, status, paused: { reason, retry } });
+
+  const cases: [string, CoachView, string, boolean][] = [
+    [
+      'P1',
+      paused('openai', 'unreachable', false, 'paused'),
+      "Coach paused: couldn't reach OpenAI. Trying again.",
+      false,
+    ],
+    ['P1b', paused('openai', 'unreachable', true, 'waiting-for-you'), "Coach paused: couldn't reach OpenAI.", true],
+    [
+      'P2',
+      paused('anthropic', 'rate-limited', false, 'paused'),
+      'Coach paused: Anthropic is limiting requests. Trying again.',
+      false,
+    ],
+    [
+      'P3',
+      paused('openai', 'key', true, 'waiting-for-you'),
+      'Coach paused: OpenAI refused the key. Check it in Settings.',
+      true,
+    ],
+    [
+      'P4',
+      paused('anthropic', 'billing', true, 'waiting-for-you'),
+      'Coach paused: check billing for your Anthropic account.',
+      true,
+    ],
+    [
+      'P5',
+      paused('openai', 'model', true, 'waiting-for-you'),
+      "Coach paused: OpenAI can't use this model right now.",
+      true,
+    ],
+    [
+      'P6',
+      paused('openai', 'unreadable', false, 'paused'),
+      "Coach paused: the last answers couldn't be read. Trying again.",
+      false,
+    ],
+    [
+      'P6b',
+      paused('openai', 'unreadable', true, 'waiting-for-you'),
+      "Coach paused: the answers couldn't be read.",
+      true,
+    ],
+  ];
+  it.each(cases)('%s: its line, and Try again only where the contract gives it', (_id, view, text, tryAgain) => {
+    const { onRetry } = strip(view);
+    expect(region().textContent).toContain(text);
+    const button = within(region()).queryByRole('button', { name: 'Try again' });
+    expect(button !== null).toBe(tryAgain);
+    if (button) {
+      fireEvent.click(button);
+      expect(onRetry).toHaveBeenCalledTimes(1);
+    }
+    expect(within(region()).queryByRole('alert')).toBeNull();
+  });
+
+  it('P7: at the limit, quietly, from what time lines wait for the end of the call', () => {
+    strip(coachViewFixture({ status: 'at-limit', waitingFromMs: 5_400_000, answered: 360 }));
+    expect(region().textContent).toContain('Lines after 1:30:00 are checked when you press Stop.');
+    expect(within(region()).queryByRole('alert')).toBeNull();
+  });
+
+  it('P8: one line for each entry no longer checked', () => {
+    strip(
+      coachViewFixture({
+        patternsOff: [
+          { id: 'a', label: 'refund within 30 days', sinceMs: 1000 },
+          { id: 'b', label: 'free for life', sinceMs: 2000 },
+        ],
+      }),
+    );
+    expect(region().textContent).toContain('No longer checking: refund within 30 days.');
+    expect(region().textContent).toContain('No longer checking: free for life.');
+  });
+
+  it('P9: the transcript question is no longer listened for, and Coach goes on', () => {
+    strip(coachViewFixture({ consentOff: true }));
+    expect(region().textContent).toContain('No longer listening for the transcript question.');
+    expect(within(region()).getByRole<HTMLInputElement>('checkbox', { name: 'Coach' }).checked).toBe(true);
+  });
+
+  it('a quiet strip says none of it', () => {
+    strip(coachViewFixture());
+    expect(region().textContent).not.toMatch(/paused|No longer|Lines after|They declined|They may have/);
+  });
+});
+
+describe('CoachStrip: the order of the rows and the focus', () => {
+  it('row 1, the slip, the hold or pause or names lines, the groups, the doubts, the suggestion', () => {
+    strip(
+      coachViewFixture({
+        status: 'hold',
+        namesWorking: false,
+        slip: { entry: 'e', label: 'Slip label', correct: null, lineId: 'x', atMs: 1000 },
+        slipCount: 1,
+        doubts: [{ key: 'k', text: 'A doubt', lineId: 'x', atMs: 1000, dealtWith: false }],
+        suggestion: { text: 'A suggestion', lineId: null, atMs: null, fromNotes: true },
+      }),
+    );
+    const at = (text: string) => region().textContent.indexOf(text);
+    const order = [
+      'of 360',
+      "Don't say: Slip label",
+      'They may have said no',
+      "can't tell who is speaking",
+      'Transcript notice',
+      'Doubts: 1',
+      'From your notes',
+    ].map(at);
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it('an update moves no focus: a focused control stays focused as lines appear and go', () => {
+    const base = coachViewFixture();
+    const { rerender } = render(
+      <CoachStrip
+        view={base}
+        onSet={vi.fn()}
+        onJump={vi.fn()}
+        onDismissSlip={vi.fn()}
+        onRuling={vi.fn()}
+        onDoubt={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    const box = within(region()).getByRole('checkbox', { name: 'Coach' });
+    box.focus();
+    const next = coachViewFixture({
+      answered: 3,
+      slip: { entry: 'e', label: 'Slip label', correct: null, lineId: 'x', atMs: 1000 },
+      slipCount: 1,
+      namesWorking: false,
+      patternsOff: [{ id: 'a', label: 'Old', sinceMs: 1 }],
+      suggestion: { text: 'A suggestion', lineId: null, atMs: null, fromNotes: true },
+    });
+    rerender(
+      <CoachStrip
+        view={next}
+        onSet={vi.fn()}
+        onJump={vi.fn()}
+        onDismissSlip={vi.fn()}
+        onRuling={vi.fn()}
+        onDoubt={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(document.activeElement).toBe(within(region()).getByRole('checkbox', { name: 'Coach' }));
+    expect(document.activeElement).toBe(box);
+  });
+
+  it('a focused button inside a line that stays keeps focus when the lines around it change', () => {
+    const paused = coachViewFixture({
+      status: 'waiting-for-you',
+      provider: 'openai',
+      paused: { reason: 'billing', retry: true },
+    });
+    const props = {
+      onSet: vi.fn(),
+      onJump: vi.fn(),
+      onDismissSlip: vi.fn(),
+      onRuling: vi.fn(),
+      onDoubt: vi.fn(),
+      onRetry: vi.fn(),
+    };
+    const { rerender } = render(<CoachStrip view={paused} {...props} />);
+    const button = within(region()).getByRole('button', { name: 'Try again' });
+    button.focus();
+    rerender(<CoachStrip view={{ ...paused, namesWorking: false, consentOff: true }} {...props} />);
+    expect(document.activeElement).toBe(within(region()).getByRole('button', { name: 'Try again' }));
   });
 });

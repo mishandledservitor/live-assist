@@ -164,6 +164,10 @@ function MainView({
           view={coachState.view}
           onSet={(on) => void coachState.set(on)}
           onJump={(lineId) => transcriptRef.current?.scrollToSegment(lineId)}
+          onDismissSlip={() => void coachState.dismissSlip()}
+          onRuling={(answer) => void coachState.ruling(answer)}
+          onDoubt={(key, dealtWith) => void coachState.doubt(key, dealtWith)}
+          onRetry={() => void coachState.retry()}
         />
       )}
       {meetingId === null ? (

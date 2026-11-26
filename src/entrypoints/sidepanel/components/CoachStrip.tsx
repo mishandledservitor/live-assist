@@ -2,8 +2,10 @@
 // for a meeting with a coach record. Row 1: the Coach tick box, the count against the limit and the help text; then every
 // point under its group, each state given as a mark and in words. A native control everywhere, no key taken over, no focus
 // moved by an update, nothing announced (`aria-live="off"`).
+import { useState } from 'react';
 import { formatOffset } from '../../../core/transcript/model';
 import type { CoachView, ViewItem } from '../../../core/coach/view';
+import { pauseLine } from '../coach-lines';
 import './coach.css';
 
 export interface CoachStripProps {
@@ -12,6 +14,14 @@ export interface CoachStripProps {
   onSet: (on: boolean) => void;
   /** A time link: scrolls the transcript to the line. */
   onJump: (lineId: string) => void;
+  /** T7: clears the slip warning. */
+  onDismissSlip: () => void;
+  /** T12: the user's ruling on whether they agreed to the transcript. */
+  onRuling: (answer: 'agreed' | 'declined') => void;
+  /** T10: marks a doubt dealt with. */
+  onDoubt: (key: string, dealtWith: boolean) => void;
+  /** `Try again` on a pause line. */
+  onRetry: () => void;
 }
 
 /** T3. */
@@ -74,9 +84,30 @@ function Item({ item, onJump }: { item: ViewItem; onJump: (lineId: string) => vo
   );
 }
 
-export function CoachStrip({ view, onSet, onJump }: CoachStripProps) {
+/** A time that scrolls the transcript to its line. */
+function TimeLink({ ms, lineId, onJump }: { ms: number; lineId: string; onJump: (lineId: string) => void }) {
+  return (
+    <a
+      className="coach-time"
+      href={`#${lineId}`}
+      onClick={(e) => {
+        e.preventDefault();
+        onJump(lineId);
+      }}
+    >
+      {formatOffset(ms)}
+    </a>
+  );
+}
+
+export function CoachStrip({ view, onSet, onJump, onDismissSlip, onRuling, onDoubt, onRetry }: CoachStripProps) {
+  const [doubtsOpen, setDoubtsOpen] = useState(false);
   const declined = view.status === 'declined';
   const on = view.status !== 'off' && !declined;
+  const pause = pauseLine(view);
+  const openDoubts = view.doubts.filter((d) => !d.dealtWith);
+  const doubtsShown = view.doubtsListed || doubtsOpen;
+  const { slip, suggestion } = view;
   return (
     <section aria-label="Coach" aria-live="off" className="coach-strip">
       <div className="coach-row">
@@ -90,6 +121,59 @@ export function CoachStrip({ view, onSet, onJump }: CoachStripProps) {
           ?
         </button>
       </div>
+      {slip && (
+        <div role="alert" className="coach-slip">
+          <span>
+            {slip.correct === null
+              ? `Don't say: ${slip.label}.`
+              : `Don't say: ${slip.label}. Correct: ${slip.correct}.`}
+          </span>{' '}
+          <TimeLink ms={slip.atMs} lineId={slip.lineId} onJump={onJump} />{' '}
+          <button type="button" onClick={onDismissSlip}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      {view.slipCount >= 2 && <p className="coach-note">{view.slipCount} slips</p>}
+      {view.status === 'hold' && (
+        <p className="coach-note">
+          They may have said no to the transcript. Did they agree?{' '}
+          <button type="button" onClick={() => onRuling('agreed')}>
+            They agreed
+          </button>{' '}
+          <button type="button" onClick={() => onRuling('declined')}>
+            They declined
+          </button>
+        </p>
+      )}
+      {declined && (
+        <p className="coach-note">They declined. Coach is off for this call. Press Stop to turn the transcript off.</p>
+      )}
+      {!view.namesWorking && (
+        <p className="coach-note">Coach can&apos;t tell who is speaking until speaker names work.</p>
+      )}
+      {pause && (
+        <p className="coach-note">
+          {pause.text}
+          {pause.tryAgain && (
+            <>
+              {' '}
+              <button type="button" onClick={onRetry}>
+                Try again
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {view.status === 'at-limit' && view.waitingFromMs !== null && (
+        <p className="coach-note">Lines after {formatOffset(view.waitingFromMs)} are checked when you press Stop.</p>
+      )}
+      {view.patternsOff.map((p) => (
+        <p className="coach-note" key={p.id}>
+          No longer checking: {p.label}.
+        </p>
+      ))}
+      {view.consentOff && <p className="coach-note">No longer listening for the transcript question.</p>}
       {view.groups.map((group) => (
         <div className="coach-group" key={group.name ?? ''}>
           {group.name !== null && <h4 className="coach-group-name">{group.name}</h4>}
@@ -100,6 +184,40 @@ export function CoachStrip({ view, onSet, onJump }: CoachStripProps) {
           </ul>
         </div>
       ))}
+      <div className="coach-doubts">
+        <button
+          type="button"
+          className="coach-doubts-button"
+          aria-expanded={doubtsShown}
+          onClick={() => setDoubtsOpen(!doubtsOpen)}
+        >
+          Doubts: {openDoubts.length}
+        </button>
+        {doubtsShown && openDoubts.length > 0 && (
+          <ul className="coach-doubt-list">
+            {openDoubts.map((d) => (
+              <li key={d.key}>
+                {d.text} <TimeLink ms={d.atMs} lineId={d.lineId} onJump={onJump} />{' '}
+                <button type="button" onClick={() => onDoubt(d.key, true)}>
+                  Dealt with
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {suggestion && (
+        <p className="coach-suggestion">
+          {suggestion.fromNotes ? 'From your notes: ' : 'Try: '}
+          {suggestion.text}
+          {suggestion.lineId !== null && suggestion.atMs !== null && (
+            <>
+              {' '}
+              <TimeLink ms={suggestion.atMs} lineId={suggestion.lineId} onJump={onJump} />
+            </>
+          )}
+        </p>
+      )}
     </section>
   );
 }
