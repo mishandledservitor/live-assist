@@ -3,7 +3,7 @@
 // and read again, for a bounded time, until the record is closed (`ended`). A command for
 // a running meeting goes over the live port so every open panel sees the reply; for a stopped one it goes to the service
 // worker and its reply is the view. No view means nothing to draw.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CoachView } from '../../../core/coach/view';
 import type { Meeting } from '../../../core/transcript/model';
 import type { CoachApi } from '../coach-api';
@@ -94,10 +94,17 @@ export function useCoach(
 
   // Over the live port only while the meeting runs and its record is open: after Stop the host has nothing to relay.
   const overPort = running && view?.status !== 'closing' && view?.status !== 'ended';
+  // The meeting shown now, for a reply that comes back after the panel has moved on to another one.
+  const shown = useRef(meetingId);
+  useEffect(() => {
+    shown.current = meetingId;
+  }, [meetingId]);
   const run = async (call: (a: CoachApi, id: string, o: { live: boolean }) => Promise<CoachView | null>) => {
     if (!api || meetingId === null) return;
     const reply = await call(api, meetingId, { live: overPort }).catch(() => null);
-    if (reply) setHeld({ view: reply, source: fromPort });
+    // A reply is the view of the meeting it was sent for: it is used only while that meeting is still the one shown.
+    if (reply && reply.meetingId === meetingId && shown.current === meetingId)
+      setHeld({ view: reply, source: fromPort });
   };
 
   return {

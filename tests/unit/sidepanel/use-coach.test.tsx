@@ -183,6 +183,28 @@ describe('useCoach: a stored meeting', () => {
     expect(failing.api.view).not.toHaveBeenCalled();
   });
 
+  it('a slow command reply for one meeting never replaces the view of the meeting shown now', async () => {
+    const first = coachViewFixture({ status: 'ended', answered: 1 });
+    const second = coachViewFixture({ meetingId: 'm2', status: 'ended', answered: 2 });
+    const { api } = fakeCoachApi({ views: { m1: first, m2: second } });
+    let release: (v: ReturnType<typeof coachViewFixture>) => void = () => undefined;
+    api.dismissSlip.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    const { result, rerender } = renderHook((p: Input) => useCoach(api, p), { initialProps: stored() });
+    await waitFor(() => expect(result.current.view?.answered).toBe(1));
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.dismissSlip();
+    });
+    rerender(stored({ meeting: meeting({ id: 'm2', endedAt: 9 }) }));
+    await waitFor(() => expect(result.current.view?.meetingId).toBe('m2'));
+    await act(async () => {
+      release(coachViewFixture({ status: 'ended', answered: 99 }));
+      await pending;
+    });
+    expect(result.current.view?.meetingId).toBe('m2');
+    expect(result.current.view?.answered).toBe(2);
+  });
+
   it('a meeting that has just stopped is read until its record is closed: running, then closing, then ended', async () => {
     vi.useFakeTimers();
     try {
