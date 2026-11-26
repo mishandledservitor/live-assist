@@ -2,8 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { parseChecklist, type Checklist } from '@/core/coach/checklist';
 import { coachLines } from '@/core/coach/lines';
+import type { LineMatches } from '@/core/coach/match';
 import { findSlips } from '@/core/coach/never-say';
-import { MEETING, RAW_CHECKLIST, seg } from './support';
+import { MEETING, RAW_CHECKLIST, matchesOf, seg } from './support';
 
 function parsed(): Checklist {
   const result = parseChecklist(structuredClone(RAW_CHECKLIST));
@@ -11,8 +12,11 @@ function parsed(): Checklist {
   return result.checklist;
 }
 
-const slipsIn = (...segments: ReturnType<typeof seg>[]) =>
-  findSlips(parsed(), coachLines(MEETING, segments, 10_000_000));
+const slipsIn = (...segments: ReturnType<typeof seg>[]) => {
+  const checklist = parsed();
+  const lines = coachLines(MEETING, segments, 10_000_000);
+  return findSlips(checklist, lines, matchesOf(checklist, lines));
+};
 
 describe('findSlips', () => {
   it('catches the wrong refund window in digits', () => {
@@ -67,5 +71,50 @@ describe('findSlips', () => {
   it('follows the corrected text of a line', () => {
     const corrected = { ...seg(1, 'host', 'We refund within 14 days.', 0), textOverride: 'We refund within 30 days.' };
     expect(slipsIn(corrected)).toEqual([]);
+  });
+});
+
+// 023 T006 (research R11): findSlips reads the matches the matcher worker found and runs no pattern itself.
+describe('findSlips from matches', () => {
+  const checklist = parsed();
+  const lines = coachLines(
+    MEETING,
+    [
+      seg(1, 'host', 'A trial, and a refund in 14 days.', 0),
+      seg(2, 'lead', 'A refund in 14 days?', 4000),
+      seg(3, 'others', 'Another trial.', 8000),
+    ],
+    10_000_000,
+  );
+  const none: LineMatches = { slips: [], asked: [], off: [], consentOff: false };
+
+  it('finds nothing without matches, whatever the lines say: it compiles and runs no pattern', () => {
+    expect(findSlips(checklist, lines, none)).toEqual([]);
+  });
+
+  it('gives one slip per entry per line, in line order then the checklist’s entry order, whatever order the matches come in', () => {
+    const slips = [
+      { entry: 'trial', lineId: 'm1:mixed:1' },
+      { entry: 'refund-window', lineId: 'm1:mixed:1' },
+      { entry: 'trial', lineId: 'm1:mixed:1' },
+    ];
+    expect(findSlips(checklist, lines, { ...none, slips }).map((s) => s.entry)).toEqual(['refund-window', 'trial']);
+  });
+
+  it('still counts only the user’s settled lines now, and only entries the checklist has as patterns', () => {
+    const slips = [
+      { entry: 'trial', lineId: 'm1:mixed:2' },
+      { entry: 'trial', lineId: 'm1:mixed:3' },
+      { entry: 'trial', lineId: 'm1:mixed:99' },
+      { entry: 'member-name', lineId: 'm1:mixed:1' },
+      { entry: 'no-such-entry', lineId: 'm1:mixed:1' },
+    ];
+    expect(findSlips(checklist, lines, { ...none, slips })).toEqual([]);
+  });
+
+  it('keeps what an entry found before it was switched off', () => {
+    const slips = [{ entry: 'trial', lineId: 'm1:mixed:1' }];
+    const matches: LineMatches = { ...none, slips, off: ['trial'] };
+    expect(findSlips(checklist, lines, matches)).toHaveLength(1);
   });
 });

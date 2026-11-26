@@ -13,6 +13,7 @@ import { parseCoachAnswer } from '../../src/core/coach/answer';
 import type { Checklist } from '../../src/core/coach/checklist';
 import { checkConsent, type ConsentState, type HostRuling } from '../../src/core/coach/consent';
 import { coachLines, lineRef, UNIDENTIFIED } from '../../src/core/coach/lines';
+import { compileMatchers, matchLines, type LineMatches, type MatchPatterns } from '../../src/core/coach/match';
 import { findSlips } from '../../src/core/coach/never-say';
 import { buildCoachRequest, sentRefs, type CoachTurn } from '../../src/core/coach/request';
 import {
@@ -469,6 +470,14 @@ export interface ReplayInput {
 
 const NO_USAGE: ChatUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
 
+/** The pattern sources the extension would hand its matcher: never-say patterns and the consent patterns. */
+export function patternSources(checklist: Pick<Checklist, 'neverSay' | 'consent'>): MatchPatterns {
+  return {
+    neverSay: checklist.neverSay.flatMap((e) => (e.kind === 'pattern' ? [{ id: e.id, pattern: e.pattern }] : [])),
+    consent: checklist.consent?.host ?? [],
+  };
+}
+
 export async function replayCall(input: ReplayInput): Promise<{ score: CallScore; requests: RequestTrace[] }> {
   const { transcript, labels, checklist, provider, options } = input;
   const timeline = buildTimeline(transcript, labels, options);
@@ -484,6 +493,13 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
   const patternSlips = new Map<string, { entry: string; lineId: string; atMs: number }>();
   const judgedAt = new Map<string, number>();
   const overdue = new Map<string, number>();
+  // The checklist's patterns are compiled once and run over the user's lines, as the extension's matcher worker does.
+  const matchers = compileMatchers(patternSources(checklist));
+  const matchesOf = (lines: ReturnType<typeof coachLines>): LineMatches =>
+    matchLines(
+      matchers,
+      lines.filter((l) => l.role === 'host').map(({ id, text }) => ({ id, text })),
+    );
 
   for (let t = options.beatMs; t <= timeline.endMs; t += options.beatMs) {
     await options.sleep(Math.max(0, options.beatMs - spentMs));
@@ -494,7 +510,8 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
     const lines = coachLines(meeting, timeline.segmentsAt(t), t);
     const ruling =
       labels.replay.hostSays && labels.replay.hostSays.atMs <= t ? labels.replay.hostSays.answer : undefined;
-    const checked = checkConsent(checklist, lines, ruling);
+    const matches = matchesOf(lines);
+    const checked = checkConsent(checklist, lines, { asked: matches.asked, hostRuling: ruling });
     // For calls held before the notice existed: a yes is assumed once a named other party has spoken.
     const assumed = options.assumeConsent && checked.status === 'waiting' && lines.some((l) => l.role === 'other');
     consent = assumed ? { status: 'assumed' } : checked;
@@ -507,7 +524,7 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
     const before = Object.keys(ticks.ticks).length;
     ticks = rejudge(ticks, lines);
     score.withdrawn += before - Object.keys(ticks.ticks).length;
-    for (const slip of findSlips(checklist, lines)) {
+    for (const slip of findSlips(checklist, lines, matches)) {
       const key = `${slip.entry} ${slip.lineId}`;
       if (!patternSlips.has(key)) patternSlips.set(key, { entry: slip.entry, lineId: slip.lineId, atMs: t });
     }
@@ -572,7 +589,7 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
   const found: (SlipScore & { atMs: number })[] = off
     ? []
     : [
-        ...findSlips(checklist, finalLines).map((s) => ({
+        ...findSlips(checklist, finalLines, matchesOf(finalLines)).map((s) => ({
           entry: s.entry,
           line: timeline.lineOf(s.lineId)!,
           by: 'pattern' as const,
@@ -600,7 +617,7 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
       expected: label === undefined ? 'unlabelled' : label.line === null ? 'missed' : 'hit',
       expectedLine,
       ticked: tick !== undefined,
-      citedLine: tick ? timeline.lineOf(tick.lineId) : null,
+      citedLine: tick?.lineId ? timeline.lineOf(tick.lineId) : null,
       delaySeconds: tick && expectedLine !== null ? seconds(timeline.startOf(expectedLine), tick.atMs) : null,
       unsure: label?.unsure ?? false,
     };

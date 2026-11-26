@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parseChecklist, type Checklist } from '@/core/coach/checklist';
 import { checkConsent, readAnswer } from '@/core/coach/consent';
 import { coachLines } from '@/core/coach/lines';
-import { HOST, MEETING, RAW_CHECKLIST, seg } from './support';
+import { HOST, LEAD as LEADNAME, MEETING, RAW_CHECKLIST, matchesOf, seg } from './support';
 
 function parsed(raw: unknown = structuredClone(RAW_CHECKLIST)): Checklist {
   const result = parseChecklist(raw);
@@ -12,8 +12,11 @@ function parsed(raw: unknown = structuredClone(RAW_CHECKLIST)): Checklist {
 }
 
 const ASK = 'Before we start, I transcribe my calls and AI reads the transcript to help me. Is that okay with you?';
-const consentOf = (segments: ReturnType<typeof seg>[], hostSays?: 'agreed' | 'declined') =>
-  checkConsent(parsed(), coachLines(MEETING, segments, 10_000_000), hostSays);
+const consentOf = (segments: ReturnType<typeof seg>[], hostSays?: 'agreed' | 'declined') => {
+  const checklist = parsed();
+  const lines = coachLines(MEETING, segments, 10_000_000);
+  return checkConsent(checklist, lines, { asked: matchesOf(checklist, lines).asked, hostRuling: hostSays });
+};
 
 describe('readAnswer', () => {
   it.each([
@@ -160,11 +163,142 @@ describe('checkConsent', () => {
   it('is yes from the start for a checklist with no consent entry', () => {
     const raw = structuredClone(RAW_CHECKLIST) as unknown as Record<string, unknown>;
     delete raw.consent;
-    expect(checkConsent(parsed(raw), [], undefined)).toEqual({
+    expect(checkConsent(parsed(raw), [], { asked: [] })).toEqual({
       status: 'yes',
       hostLine: null,
       answerLine: null,
       by: 'none',
     });
+  });
+});
+
+// 023 T006 (FR-012, FR-014, research R3): with the confirmation at Start the state is yes from the first moment, and
+// only the question asked again followed by a plain no holds the requests. `asked` is what the matcher found.
+describe('checkConsent with the confirmation at Start', () => {
+  const NO = "I'd rather you didn't.";
+  const stateOf = (
+    segments: ReturnType<typeof seg>[],
+    ruling?: Parameters<typeof checkConsent>[2]['hostRuling'],
+    over: Partial<Parameters<typeof checkConsent>[2]> = {},
+  ) => {
+    const checklist = parsed();
+    const lines = coachLines(MEETING, segments, 10_000_000);
+    return checkConsent(checklist, lines, {
+      asked: matchesOf(checklist, lines).asked,
+      confirmedAtStart: true,
+      hostRuling: ruling,
+      ...over,
+    });
+  };
+  const START = { status: 'yes', hostLine: null, answerLine: null, by: 'start' };
+
+  it('is yes by start with no line at all, and with lines that never match', () => {
+    expect(stateOf([])).toEqual(START);
+    expect(stateOf([seg(1, 'host', 'Hello.', 0), seg(2, 'lead', 'No, thank you, hello.', 3000)])).toEqual(START);
+  });
+
+  it('is unchanged by a match followed by a yes, an unclear line, nothing, another line of the user or an unidentified line', () => {
+    expect(stateOf([seg(1, 'host', ASK, 0), seg(2, 'lead', 'Yes, fine.', 9000)])).toEqual(START);
+    expect(stateOf([seg(1, 'host', ASK, 0), seg(2, 'lead', 'What does the AI do with it?', 9000)])).toEqual(START);
+    expect(stateOf([seg(1, 'host', ASK, 0)])).toEqual(START);
+    expect(stateOf([seg(1, 'host', ASK, 0), seg(2, 'host', 'It helps me.', 5000)])).toEqual(START);
+    expect(stateOf([seg(1, 'host', ASK, 0), seg(2, 'others', NO, 9000)])).toEqual(START);
+  });
+
+  it('holds, with both line ids and the time of the no, when a match is followed by a plain no from a named other party', () => {
+    expect(stateOf([seg(1, 'host', ASK, 0), seg(2, 'lead', NO, 9000)])).toEqual({
+      status: 'hold',
+      hostLine: 'm1:mixed:1',
+      answerLine: 'm1:mixed:2',
+      sinceMs: 9000,
+    });
+  });
+
+  it('holds when the no comes after other lines of the user and an unidentified line', () => {
+    const state = stateOf([
+      seg(1, 'host', ASK, 0),
+      seg(2, 'host', 'Take your time.', 4000),
+      seg(3, 'others', 'Hm.', 6000),
+      seg(4, 'lead', 'No.', 9000),
+    ]);
+    expect(state).toMatchObject({ status: 'hold', hostLine: 'm1:mixed:1', answerLine: 'm1:mixed:4' });
+  });
+
+  it('does not hold on "No problem", "No worries" or a no that carries a yes', () => {
+    for (const text of ['No problem.', 'No worries at all', 'No, wait, yes.'])
+      expect(stateOf([seg(1, 'host', ASK, 0), seg(2, 'lead', text, 9000)])).toEqual(START);
+  });
+
+  it('a no with no question before it, even in the same breath as the call, changes nothing', () => {
+    expect(stateOf([seg(1, 'lead', 'No.', 0), seg(2, 'host', 'Hello.', 3000)])).toEqual(START);
+  });
+
+  describe('the user answers the hold', () => {
+    const call = [seg(1, 'host', ASK, 0), seg(2, 'lead', NO, 9000)];
+    const pair = { hostLine: 'm1:mixed:1', answerLine: 'm1:mixed:2' };
+
+    it('agreed for that pair goes back to yes, and the same pair is never held again', () => {
+      expect(stateOf(call, { answer: 'agreed', ...pair })).toEqual(START);
+      const later = [...call, seg(3, 'host', 'Thanks.', 12_000), seg(4, 'lead', 'Fine.', 15_000)];
+      expect(stateOf(later, { answer: 'agreed', ...pair })).toEqual(START);
+    });
+
+    it('agreed for that pair does not cover a later question and a later no', () => {
+      const later = [...call, seg(3, 'host', ASK, 20_000), seg(4, 'lead', 'No.', 25_000)];
+      expect(stateOf(later, { answer: 'agreed', ...pair })).toMatchObject({
+        status: 'hold',
+        hostLine: 'm1:mixed:3',
+        answerLine: 'm1:mixed:4',
+        sinceMs: 25_000,
+      });
+    });
+
+    it('declined is final: nothing after it brings the state back', () => {
+      const declined = { status: 'declined', hostLine: 'm1:mixed:1', answerLine: 'm1:mixed:2', sinceMs: 9000 };
+      expect(stateOf(call, { answer: 'declined', ...pair })).toEqual(declined);
+      const later = [...call, seg(3, 'host', ASK, 20_000), seg(4, 'lead', 'Yes.', 25_000)];
+      expect(stateOf(later, { answer: 'declined', ...pair })).toEqual(declined);
+    });
+
+    it('a ruling that names another pair decides nothing', () => {
+      expect(stateOf(call, { answer: 'agreed', hostLine: 'm1:mixed:9', answerLine: 'm1:mixed:2' }).status).toBe('hold');
+      expect(stateOf(call, { answer: 'declined', hostLine: 'm1:mixed:1', answerLine: 'm1:mixed:9' }).status).toBe(
+        'hold',
+      );
+    });
+
+    it('a bare ruling, as 022 gave it, is not a ruling on any pair here', () => {
+      expect(stateOf(call, 'agreed').status).toBe('hold');
+      expect(stateOf(call, 'declined').status).toBe('hold');
+    });
+
+    it('a relabelled answer line lifts the hold: it was never a named other party', () => {
+      const relabelled = [seg(1, 'host', ASK, 0), { ...seg(2, 'lead', NO, 9000), labelOverride: HOST }];
+      expect(stateOf(relabelled)).toEqual(START);
+    });
+
+    it('a question line that is no longer the user’s lifts the hold', () => {
+      const relabelled = [{ ...seg(1, 'host', ASK, 0), labelOverride: LEADNAME }, seg(2, 'lead', NO, 9000)];
+      // The matcher found the sentence before the relabel; the check still reads who says it now.
+      expect(stateOf(relabelled, undefined, { asked: ['m1:mixed:1'] })).toEqual(START);
+    });
+  });
+
+  it('a checklist with no consent entry stays yes with no start mark: there is no point to tick', () => {
+    const raw = structuredClone(RAW_CHECKLIST) as unknown as Record<string, unknown>;
+    delete raw.consent;
+    expect(checkConsent(parsed(raw), [], { asked: [], confirmedAtStart: true })).toEqual({
+      status: 'yes',
+      hostLine: null,
+      answerLine: null,
+      by: 'none',
+    });
+  });
+
+  it('only reads the matches it is given: a line that holds the sentence but is not in `asked` is never a question', () => {
+    const checklist = parsed();
+    const lines = coachLines(MEETING, [seg(1, 'host', ASK, 0), seg(2, 'lead', NO, 9000)], 10_000_000);
+    expect(checkConsent(checklist, lines, { asked: [], confirmedAtStart: true })).toEqual(START);
+    expect(checkConsent(checklist, lines, { asked: [], confirmedAtStart: false }).status).toBe('waiting');
   });
 });

@@ -6,7 +6,7 @@ import { checkConsent } from '@/core/coach/consent';
 import { coachLines, lineRef } from '@/core/coach/lines';
 import { applyAnswer, applyConsent, EMPTY_TICKS, mustHitOverdue, rejudge, type TickState } from '@/core/coach/ticks';
 import type { TranscriptSegment } from '@/core/transcript/model';
-import { HOST, MEETING, parsed, seg } from './support';
+import { HOST, MEETING, matchesOf, parsed, seg } from './support';
 
 const ASK = 'I transcribe my calls and AI reads the transcript. Is that okay with you?';
 const CALL = [
@@ -18,6 +18,8 @@ const CALL = [
   seg(6, 'host', 'It is twelve dollars a month.', 17_000, 19_000),
 ];
 const checklist = parsed();
+const consentOf = (lines: ReturnType<typeof coachLines>) =>
+  checkConsent(checklist, lines, { asked: matchesOf(checklist, lines).asked });
 const linesOf = (segments: TranscriptSegment[]) => coachLines(MEETING, segments, 1_000_000);
 const sentOf = (segments: TranscriptSegment[]) => new Map(segments.map((s) => [lineRef(s.id), s.id]));
 const answer = (over: Partial<CoachAnswer>): CoachAnswer => ({
@@ -182,7 +184,7 @@ describe('rejudge', () => {
 describe('applyConsent', () => {
   it('ticks the consent item on the two lines the local check rests on', () => {
     const lines = linesOf(CALL);
-    const state = applyConsent(EMPTY_TICKS, checklist, checkConsent(checklist, lines), lines, 20_000);
+    const state = applyConsent(EMPTY_TICKS, checklist, consentOf(lines), lines, 20_000);
     expect(state.ticks.notice).toEqual({
       item: 'notice',
       lineId: 'm1:mixed:1',
@@ -196,20 +198,69 @@ describe('applyConsent', () => {
 
   it('keeps the first time, and unticks when the check no longer says yes', () => {
     const lines = linesOf(CALL);
-    const first = applyConsent(EMPTY_TICKS, checklist, checkConsent(checklist, lines), lines, 20_000);
-    expect(applyConsent(first, checklist, checkConsent(checklist, lines), lines, 50_000).ticks.notice?.atMs).toBe(
-      20_000,
-    );
+    const first = applyConsent(EMPTY_TICKS, checklist, consentOf(lines), lines, 20_000);
+    expect(applyConsent(first, checklist, consentOf(lines), lines, 50_000).ticks.notice?.atMs).toBe(20_000);
     const corrected = linesOf(CALL.map((s) => (s.seq === 2 ? { ...s, labelOverride: HOST } : s)));
-    expect(
-      applyConsent(first, checklist, checkConsent(checklist, corrected), corrected, 50_000).ticks.notice,
-    ).toBeUndefined();
+    expect(applyConsent(first, checklist, consentOf(corrected), corrected, 50_000).ticks.notice).toBeUndefined();
   });
 
   it('is left alone by rejudge and by answers', () => {
     const lines = linesOf(CALL);
-    const state = applyConsent(EMPTY_TICKS, checklist, checkConsent(checklist, lines), lines, 20_000);
+    const state = applyConsent(EMPTY_TICKS, checklist, consentOf(lines), lines, 20_000);
     expect(rejudge(state, linesOf(CALL.slice(2))).ticks.notice).toBeDefined();
+  });
+});
+
+// 023 T006 (FR-012, research R3): the confirmation at Start ticks the consent item, and nothing else does.
+describe('the start tick', () => {
+  const lines = linesOf([seg(1, 'host', ASK, 0), seg(2, 'lead', 'No.', 9000)]);
+  const start = { status: 'yes', hostLine: null, answerLine: null, by: 'start' } as const;
+
+  it('ticks the consent item by the confirmation, with no line, at the time it is given', () => {
+    const state = applyConsent(EMPTY_TICKS, checklist, start, [], 0);
+    expect(state.ticks.notice).toEqual({
+      item: 'notice',
+      lineId: null,
+      answerLineId: null,
+      role: 'host',
+      text: '',
+      atMs: 0,
+      by: 'start',
+    });
+  });
+
+  it('keeps the same tick, and its time, at every later beat', () => {
+    const first = applyConsent(EMPTY_TICKS, checklist, start, [], 0);
+    expect(applyConsent(first, checklist, start, lines, 60_000).ticks.notice).toBe(first.ticks.notice);
+  });
+
+  it('keeps it through a hold and a decline: the user did confirm before Start', () => {
+    const first = applyConsent(EMPTY_TICKS, checklist, start, [], 0);
+    const hold = { status: 'hold', hostLine: 'm1:mixed:1', answerLine: 'm1:mixed:2', sinceMs: 9000 } as const;
+    const declined = { ...hold, status: 'declined' } as const;
+    expect(applyConsent(first, checklist, hold, lines, 20_000, true).ticks.notice).toBe(first.ticks.notice);
+    expect(applyConsent(first, checklist, declined, lines, 20_000, true).ticks.notice).toBe(first.ticks.notice);
+    expect(applyConsent(EMPTY_TICKS, checklist, hold, lines, 20_000, true).ticks.notice?.by).toBe('start');
+  });
+
+  it('is never withdrawn by re-judging, and never ticked or changed by an answer', () => {
+    const first = applyConsent(EMPTY_TICKS, checklist, start, [], 0);
+    expect(rejudge(first, lines).ticks.notice).toBe(first.ticks.notice);
+    expect(rejudge(first, lines).rejudge).toEqual([]);
+    const cited = apply(first, { done: [{ item: 'notice', ref: 'L1' }] }, CALL);
+    expect(cited.state.ticks.notice).toBe(first.ticks.notice);
+    expect(cited.ignored).toBe(1);
+  });
+
+  it('a checklist with no consent entry ticks nothing', () => {
+    expect(applyConsent(EMPTY_TICKS, { consent: null }, start, [], 0)).toBe(EMPTY_TICKS);
+  });
+
+  it('without the confirmation the 022 rule stands: the line ticks it and a change takes it away', () => {
+    const asked = linesOf(CALL);
+    const ticked = applyConsent(EMPTY_TICKS, checklist, consentOf(asked), asked, 20_000);
+    expect(ticked.ticks.notice?.by).toBe('consent');
+    expect(applyConsent(ticked, checklist, { status: 'waiting' }, asked, 30_000).ticks.notice).toBeUndefined();
   });
 });
 
@@ -249,7 +300,7 @@ describe('mustHitOverdue', () => {
 
   it('reports nothing once the item is ticked, and never an item that is not must-hit', () => {
     const lines = linesOf(CALL);
-    const state = applyConsent(EMPTY_TICKS, checklist, checkConsent(checklist, lines), lines, 20_000);
+    const state = applyConsent(EMPTY_TICKS, checklist, consentOf(lines), lines, 20_000);
     expect(mustHitOverdue(checklist, state, lines, 10_000_000)).toEqual([]);
   });
 });

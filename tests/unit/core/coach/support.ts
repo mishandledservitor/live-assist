@@ -1,5 +1,7 @@
 // Hand-built lines for the 022 coach tests. Every name and sentence here is invented.
 import { parseChecklist, type Checklist } from '@/core/coach/checklist';
+import type { CoachLine } from '@/core/coach/lines';
+import { compileMatchers, matchLines, type LineMatches } from '@/core/coach/match';
 import type { Meeting, TranscriptSegment } from '@/core/transcript/model';
 
 export const HOST = 'Dana Whitlock';
@@ -112,4 +114,16 @@ export function parsed(raw: unknown = structuredClone(RAW_CHECKLIST)): Checklist
   const result = parseChecklist(raw);
   if (!result.ok) throw new Error(result.errors.join('; '));
   return result.checklist;
+}
+
+/** What the matcher worker gives for these lines: the checklist's patterns run over the user's lines, as in the harness. */
+export function matchesOf(checklist: Checklist, lines: readonly CoachLine[]): LineMatches {
+  const matchers = compileMatchers({
+    neverSay: checklist.neverSay.flatMap((e) => (e.kind === 'pattern' ? [{ id: e.id, pattern: e.pattern }] : [])),
+    consent: checklist.consent?.host ?? [],
+  });
+  return matchLines(
+    matchers,
+    lines.filter((l) => l.role === 'host').map(({ id, text }) => ({ id, text })),
+  );
 }

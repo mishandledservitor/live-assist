@@ -1,7 +1,7 @@
 // The consent check (022 FR-003 to FR-005, research R8, decision 117). Pure, no model, no network: the host's
 // question and the other party's answer are both recognised here, and nothing goes to a provider before a yes.
 // The state is recomputed from the settled lines each time, so a corrected label cannot leave a stale yes behind.
-import { compilePattern, patternMatches, type Checklist } from './checklist';
+import type { Checklist } from './checklist';
 import type { CoachLine } from './lines';
 import { plainForMatching } from './numbers';
 
@@ -10,9 +10,13 @@ export type ConsentState =
   | { status: 'waiting' }
   | { status: 'asked'; hostLine: string }
   /** `by`: the other party's own line, the host stating the answer, or a checklist with no consent entry. */
-  | { status: 'yes'; hostLine: string | null; answerLine: string | null; by: 'line' | 'host' | 'none' }
+  | { status: 'yes'; hostLine: string | null; answerLine: string | null; by: 'line' | 'host' | 'none' | 'start' }
   | { status: 'no'; hostLine: string; answerLine: string | null; by: 'line' | 'host' }
-  | { status: 'unclear'; hostLine: string; answerLine: string };
+  | { status: 'unclear'; hostLine: string; answerLine: string }
+  /** 023: the question was asked again and a named other party answered with a plain no. Nothing is sent until the user rules. */
+  | { status: 'hold'; hostLine: string; answerLine: string; sinceMs: number }
+  /** 023: the user ruled that the other party declined. Final for the meeting. */
+  | { status: 'declined'; hostLine: string; answerLine: string; sinceMs: number };
 
 /** What the host says the answer was, when it was unclear (the later `They agreed` / `They declined`). */
 export type HostRuling = 'agreed' | 'declined';
@@ -37,18 +41,46 @@ export function readAnswer(text: string): 'yes' | 'no' | 'unclear' {
   return 'unclear';
 }
 
+/** The user's ruling on one exchange: the question and the answer it names (023 data-model, `hostRuling`). */
+export interface PairRuling {
+  answer: HostRuling;
+  hostLine: string;
+  answerLine: string;
+}
+
+export interface ConsentInputs {
+  /**
+   * The ids of the lines the matcher found to hold the consent sentence. This check compiles and runs no pattern: a
+   * pattern is run only in a worker that can be stopped (023 R11).
+   */
+  asked: readonly string[];
+  /**
+   * The user confirmed at Start that they asked and the other party agreed (023 FR-012). The state is then yes from the
+   * first moment, and only the question asked again followed by a plain no changes it. Absent: 022's rule, where the
+   * question is asked once and everything waits for the answer.
+   */
+  confirmedAtStart?: boolean | undefined;
+  /** Without the confirmation, the user's word on an unclear answer. With it, the ruling for one pair. */
+  hostRuling?: HostRuling | PairRuling | null | undefined;
+}
+
+const NONE: ConsentState = { status: 'yes', hostLine: null, answerLine: null, by: 'none' };
+const START: ConsentState = { status: 'yes', hostLine: null, answerLine: null, by: 'start' };
+
 export function checkConsent(
   checklist: Pick<Checklist, 'consent'>,
   lines: readonly CoachLine[],
-  hostSays?: HostRuling,
+  inputs: ConsentInputs,
 ): ConsentState {
-  if (!checklist.consent) return { status: 'yes', hostLine: null, answerLine: null, by: 'none' };
-  const patterns = checklist.consent.host.map(compilePattern);
+  if (!checklist.consent) return NONE;
+  const asked = new Set(inputs.asked);
+  if (inputs.confirmedAtStart) return fromStart(lines, asked, inputs.hostRuling);
+  const hostSays = typeof inputs.hostRuling === 'object' ? inputs.hostRuling?.answer : inputs.hostRuling;
   let state: ConsentState = { status: 'waiting' };
   for (const line of lines) {
     if (line.role === 'host') {
       // Asking again starts over: the answer after the latest question decides.
-      if (patterns.every((p) => patternMatches(p, line.text))) state = { status: 'asked', hostLine: line.id };
+      if (asked.has(line.id)) state = { status: 'asked', hostLine: line.id };
     } else if (line.role === 'other' && state.status === 'asked') {
       const answer = readAnswer(line.text);
       state =
@@ -62,4 +94,34 @@ export function checkConsent(
     return { status: hostSays === 'agreed' ? 'yes' : 'no', hostLine: state.hostLine, answerLine, by: 'host' };
   }
   return state;
+}
+
+/**
+ * Research R3. A line of the user that holds the consent sentence, and then the next line of a named other party, which
+ * reads as a plain no: Coach holds, until the user rules on that pair. A yes, an unclear line or nothing changes nothing.
+ * `declined` is final.
+ */
+function fromStart(
+  lines: readonly CoachLine[],
+  asked: ReadonlySet<string>,
+  ruling: ConsentInputs['hostRuling'],
+): ConsentState {
+  const rule = typeof ruling === 'object' ? ruling : null;
+  let question: string | null = null;
+  let held: ConsentState | null = null;
+  for (const line of lines) {
+    if (line.role === 'host') {
+      if (asked.has(line.id)) question = line.id;
+    } else if (line.role === 'other' && question !== null) {
+      const pair = { hostLine: question, answerLine: line.id, sinceMs: line.startMs };
+      question = null;
+      if (readAnswer(line.text) !== 'no') continue;
+      if (rule?.hostLine === pair.hostLine && rule.answerLine === pair.answerLine) {
+        if (rule.answer === 'declined') return { status: 'declined', ...pair };
+        continue;
+      }
+      held = { status: 'hold', ...pair };
+    }
+  }
+  return held ?? START;
 }

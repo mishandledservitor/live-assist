@@ -4,7 +4,7 @@ import { checkConsent, type ConsentState } from '@/core/coach/consent';
 import { coachLines } from '@/core/coach/lines';
 import { COACH_PROMPT } from '@/core/coach/prompt';
 import { buildCoachRequest, sentRefs, type CoachTurn } from '@/core/coach/request';
-import { HOST, LEAD, MEETING, parsed, seg } from './support';
+import { HOST, LEAD, MEETING, matchesOf, parsed, seg } from './support';
 
 const YES: ConsentState = { status: 'yes', hostLine: 'm1:mixed:1', answerLine: 'm1:mixed:2', by: 'line' };
 const ASK = 'I transcribe my calls and AI reads the transcript. Is that okay with you?';
@@ -36,7 +36,8 @@ describe('buildCoachRequest', () => {
   it('builds nothing before a yes', () => {
     for (const status of ['waiting', 'asked', 'unclear', 'no'] as const)
       expect(build({ consent: { status, hostLine: 'x', answerLine: 'y', by: 'line' } as ConsentState })).toBeNull();
-    expect(build({ consent: checkConsent(parsed(), coachLines(MEETING, CALL.slice(0, 1), 100_000)) })).toBeNull();
+    const asked = coachLines(MEETING, CALL.slice(0, 1), 100_000);
+    expect(build({ consent: checkConsent(parsed(), asked, { asked: matchesOf(parsed(), asked).asked }) })).toBeNull();
   });
 
   it('builds nothing when there is no settled line', () => {

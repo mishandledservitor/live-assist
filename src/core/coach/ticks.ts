@@ -9,8 +9,8 @@ import type { CoachLine, SpeakerRole } from './lines';
 
 export interface Tick {
   item: string;
-  /** The line the tick rests on. For the consent item: the host's question. */
-  lineId: string;
+  /** The line the tick rests on. For the consent item: the host's question. Null for the confirmation at Start. */
+  lineId: string | null;
   /** The consent item only: the other party's answer (null when the host stated it). */
   answerLineId: string | null;
   /** The line's speaker and text when it was ticked: what re-judging compares against. */
@@ -18,7 +18,8 @@ export interface Tick {
   text: string;
   /** Meeting-clock time of the tick. */
   atMs: number;
-  by: 'model' | 'consent';
+  /** `start`: the user's confirmation before Start (023 FR-012); it rests on no line and is never withdrawn. */
+  by: 'model' | 'consent' | 'start';
 }
 
 export interface JudgedSlip {
@@ -103,25 +104,36 @@ export function rejudge(state: TickState, lines: readonly CoachLine[]): TickStat
   const ticks: Record<string, Tick> = {};
   const queue = [...state.rejudge];
   for (const tick of Object.values(state.ticks)) {
-    if (tick.by === 'consent' || unchanged(tick.lineId, tick.role, tick.text)) ticks[tick.item] = tick;
+    if (tick.by !== 'model' || (tick.lineId !== null && unchanged(tick.lineId, tick.role, tick.text)))
+      ticks[tick.item] = tick;
     else if (!queue.includes(tick.item)) queue.push(tick.item);
   }
   const judgedSlips = state.judgedSlips.filter((s) => unchanged(s.lineId, 'host', s.text));
   return { ticks, rejudge: queue, judgedSlips };
 }
 
-/** The consent item follows the local check and nothing else: ticked on a yes, not ticked otherwise (FR-005). */
+/**
+ * The consent item follows the local check and nothing else: ticked on a yes, not ticked otherwise (FR-005). With the
+ * confirmation at Start (023 FR-012) it is ticked by the confirmation, at `nowMs` the first time, and by nothing else;
+ * a hold or a decline later does not take it away, since the user did confirm.
+ */
 export function applyConsent(
   state: TickState,
   checklist: Pick<Checklist, 'consent'>,
   consent: ConsentState,
   lines: readonly CoachLine[],
   nowMs: number,
+  confirmedAtStart = consent.status === 'yes' && consent.by === 'start',
 ): TickState {
   const item = checklist.consent?.item;
   if (item === undefined) return state;
   const ticks = { ...state.ticks };
   const before = ticks[item];
+  if (confirmedAtStart) {
+    if (before?.by === 'start') return state;
+    ticks[item] = { item, lineId: null, answerLineId: null, role: 'host', text: '', atMs: nowMs, by: 'start' };
+    return { ...state, ticks };
+  }
   delete ticks[item];
   if (consent.status === 'yes' && consent.hostLine !== null) {
     const same = before?.lineId === consent.hostLine && before.answerLineId === consent.answerLine;

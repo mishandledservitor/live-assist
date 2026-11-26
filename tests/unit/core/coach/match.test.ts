@@ -2,7 +2,6 @@
 // replay harness. The results must be the ones 022's findSlips and consent check gave on the same lines.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { checkConsent } from '@/core/coach/consent';
 import { coachLines } from '@/core/coach/lines';
 import {
   compileMatchers,
@@ -11,7 +10,7 @@ import {
   type MatcherEvent,
   type MatchPatterns,
 } from '@/core/coach/match';
-import { findSlips } from '@/core/coach/never-say';
+import { compilePattern, patternMatches } from '@/core/coach/checklist';
 import { MEETING, parsed, seg } from './support';
 
 const checklist = parsed();
@@ -19,6 +18,18 @@ const patternsOf = (c = checklist): MatchPatterns => ({
   neverSay: c.neverSay.flatMap((e) => (e.kind === 'pattern' ? [{ id: e.id, pattern: e.pattern }] : [])),
   consent: c.consent?.host ?? [],
 });
+
+/** 022's findSlips, as it was: compile each pattern and run it over the user's lines. */
+const reference = (c: typeof checklist, ls: typeof lines) =>
+  ls
+    .filter((l) => l.role === 'host')
+    .flatMap((l) =>
+      c.neverSay.flatMap((e) =>
+        e.kind === 'pattern' && patternMatches(compilePattern(e.pattern), l.text)
+          ? [{ entry: e.id, lineId: l.id }]
+          : [],
+      ),
+    );
 
 const ASK = 'I transcribe my calls and AI reads the transcript. Is that okay with you?';
 const CALL = [
@@ -35,7 +46,7 @@ const hostLines = lines.filter((l) => l.role === 'host').map(({ id, text }) => (
 describe('matchLines', () => {
   it('finds the same slips as 022 findSlips on the same lines, in line order then entry order', () => {
     const got = matchLines(compileMatchers(patternsOf()), hostLines).slips;
-    const want = findSlips(checklist, lines).map((s) => ({ entry: s.entry, lineId: s.lineId }));
+    const want = reference(checklist, lines);
     expect(want.length).toBeGreaterThan(0);
     expect(got).toEqual(want);
   });
@@ -43,8 +54,6 @@ describe('matchLines', () => {
   it('finds the lines that hold the consent sentence: every consent pattern must match', () => {
     const matches = matchLines(compileMatchers(patternsOf()), hostLines);
     expect(matches.asked).toEqual([lines[0]!.id, lines[5]!.id]);
-    // 022's check reads the same line as the question
-    expect(checkConsent(checklist, lines.slice(0, 2))).toMatchObject({ status: 'yes', hostLine: lines[0]!.id });
   });
 
   it('matches number words as digits, as 022 did', () => {
@@ -100,7 +109,7 @@ describe('matchLines', () => {
       compileMatchers(patternsOf(fixture)),
       call.map(({ id, text }) => ({ id, text })),
     ).slips;
-    expect(got).toEqual(findSlips(fixture, call).map((s) => ({ entry: s.entry, lineId: s.lineId })));
+    expect(got).toEqual(reference(fixture, call));
   });
 });
 
