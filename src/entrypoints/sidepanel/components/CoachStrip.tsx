@@ -1,8 +1,10 @@
 // The coach strip (023 contracts/coach-ui.md "The strip", FR-028 to FR-032): between the status line and the transcript,
 // for a meeting with a coach record. Row 1: the Coach tick box, the count against the limit and the help text; then every
 // point under its group, each state given as a mark and in words. A native control everywhere, no key taken over, no focus
-// moved by an update, nothing announced (`aria-live="off"`).
-import { useState, type ReactNode } from 'react';
+// moved by an update, nothing announced (`aria-live="off"`). The one exception is the user's own press of a button that then
+// goes away (Dismiss, They agreed, They declined, Dealt with): the focus would fall to the page, so it moves, as the button
+// is pressed, to a control that stays.
+import { useRef, useState, type ReactNode } from 'react';
 import { formatOffset } from '../../../core/transcript/model';
 import type { CoachView, ViewItem } from '../../../core/coach/view';
 import { pauseLine, providerName } from '../coach-lines';
@@ -135,6 +137,9 @@ export function CoachStrip({
   footer,
 }: CoachStripProps) {
   // The user's choice for the doubts list; until there is one the view says (it lists them itself from the closing minute).
+  const section = useRef<HTMLElement>(null);
+  /** Moves the focus to a control that stays, at the user's own press of one that is about to go. */
+  const focusIn = (selector: string) => section.current?.querySelector<HTMLElement>(selector)?.focus();
   const [doubtsChoice, setDoubtsChoice] = useState<boolean | null>(null);
   const declined = view.status === 'declined';
   // After Stop (FR-040, FR-041): the points are final and only doubts and the slip warning can still be changed.
@@ -145,7 +150,7 @@ export function CoachStrip({
   const doubtsShown = doubtsChoice ?? view.doubtsListed;
   const { slip, suggestion } = view;
   return (
-    <section aria-label="Coach" aria-live="off" className="coach-strip">
+    <section ref={section} aria-label="Coach" aria-live="off" className="coach-strip">
       <div className="coach-row">
         {!finished && (
           <>
@@ -170,7 +175,13 @@ export function CoachStrip({
               : `Don't say: ${slip.label}. Correct: ${slip.correct}.`}
           </span>{' '}
           <TimeLink ms={slip.atMs} lineId={slip.lineId} onJump={onJump} />{' '}
-          <button type="button" onClick={onDismissSlip}>
+          <button
+            type="button"
+            onClick={() => {
+              focusIn('.coach-row input:not(:disabled), .coach-row .coach-help');
+              onDismissSlip();
+            }}
+          >
             Dismiss
           </button>
         </div>
@@ -179,10 +190,23 @@ export function CoachStrip({
       {view.status === 'hold' && (
         <p className="coach-note">
           They may have said no to the transcript. Did they agree?{' '}
-          <button type="button" onClick={() => onRuling('agreed')}>
+          <button
+            type="button"
+            onClick={() => {
+              focusIn('.coach-row input:not(:disabled), .coach-row .coach-help');
+              onRuling('agreed');
+            }}
+          >
             They agreed
           </button>{' '}
-          <button type="button" onClick={() => onRuling('declined')}>
+          <button
+            type="button"
+            onClick={() => {
+              // The tick box is disabled once they declined: the help mark is the control that stays.
+              focusIn('.coach-row .coach-help');
+              onRuling('declined');
+            }}
+          >
             They declined
           </button>
         </p>
@@ -248,7 +272,18 @@ export function CoachStrip({
             {openDoubts.map((d) => (
               <li key={d.key}>
                 {d.text} <TimeLink ms={d.atMs} lineId={d.lineId} onJump={onJump} />{' '}
-                <button type="button" onClick={() => onDoubt(d.key, true)}>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    // The next doubt's button, else the one before it, else the Doubts button that opens the list.
+                    const row = event.currentTarget.closest('li');
+                    const near = row?.nextElementSibling ?? row?.previousElementSibling;
+                    const target = near?.querySelector<HTMLElement>('button') ?? null;
+                    if (target) target.focus();
+                    else focusIn('.coach-doubts-button');
+                    onDoubt(d.key, true);
+                  }}
+                >
                   Dealt with
                 </button>
               </li>

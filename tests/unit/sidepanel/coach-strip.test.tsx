@@ -645,3 +645,75 @@ describe('CoachStrip: after Stop (A1 to A5)', () => {
     expect(within(region()).getByRole('button', { name: 'Download coach record' })).toBeTruthy();
   });
 });
+
+describe('CoachStrip: focus after a button that goes away is pressed', () => {
+  const slip = { entry: 'e', label: 'Refund window', correct: null, lineId: 'm1:mixed:3', atMs: 30_000 };
+  const doubt = (key: string, text: string) => ({
+    key,
+    text,
+    lineId: `m1:mixed:${key}`,
+    atMs: 65_000,
+    dealtWith: false,
+  });
+
+  /** Renders the strip, presses the named button with the focus on it, then gives the strip the view that follows. */
+  function pressThenUpdate(before: CoachView, press: string, after: CoachView, which = 0) {
+    const calls = {
+      onSet: vi.fn(),
+      onJump: vi.fn(),
+      onDismissSlip: vi.fn(),
+      onRuling: vi.fn(),
+      onDoubt: vi.fn(),
+      onRetry: vi.fn(),
+    };
+    const { rerender } = render(<CoachStrip view={before} {...calls} />);
+    const button = within(region()).getAllByRole('button', { name: press })[which]!;
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    rerender(<CoachStrip view={after} {...calls} />);
+    return calls;
+  }
+
+  it('Dismiss: the focus goes to the Coach tick box, not to the page', () => {
+    pressThenUpdate(coachViewFixture({ slip, slipCount: 1 }), 'Dismiss', coachViewFixture({ slipCount: 1 }));
+    expect(document.activeElement).toBe(within(region()).getByRole('checkbox', { name: 'Coach' }));
+  });
+
+  it('They agreed and They declined: the focus goes to the first control that is left', () => {
+    pressThenUpdate(coachViewFixture({ status: 'hold' }), 'They agreed', coachViewFixture());
+    expect(document.activeElement).toBe(within(region()).getByRole('checkbox', { name: 'Coach' }));
+    cleanup();
+    pressThenUpdate(coachViewFixture({ status: 'hold' }), 'They declined', coachViewFixture({ status: 'declined' }));
+    // The tick box is disabled once they declined: the help mark is what is left in the first row.
+    expect(document.activeElement).toBe(
+      within(region()).getByRole('button', { name: 'About half a minute behind the call.' }),
+    );
+  });
+
+  it('Dealt with: the next Dealt with when there is one, else the Doubts button', () => {
+    const both = [doubt('3', 'First doubt.'), doubt('5', 'Second doubt.')];
+    pressThenUpdate(
+      coachViewFixture({ doubts: both, doubtsListed: true }),
+      'Dealt with',
+      coachViewFixture({ doubts: [{ ...both[0]!, dealtWith: true }, both[1]!], doubtsListed: true }),
+    );
+    expect(document.activeElement).toBe(within(region()).getByRole('button', { name: 'Dealt with' }));
+    cleanup();
+    // The last in the list: the one before it.
+    pressThenUpdate(
+      coachViewFixture({ doubts: both, doubtsListed: true }),
+      'Dealt with',
+      coachViewFixture({ doubts: [both[0]!, { ...both[1]!, dealtWith: true }], doubtsListed: true }),
+      1,
+    );
+    expect(document.activeElement).toBe(within(region()).getByRole('button', { name: 'Dealt with' }));
+    cleanup();
+    pressThenUpdate(
+      coachViewFixture({ doubts: [both[0]!], doubtsListed: true }),
+      'Dealt with',
+      coachViewFixture({ doubts: [{ ...both[0]!, dealtWith: true }], doubtsListed: true }),
+    );
+    expect(document.activeElement).toBe(within(region()).getByRole('button', { name: 'Doubts: 0' }));
+  });
+});
