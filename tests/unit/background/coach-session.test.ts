@@ -284,6 +284,19 @@ describe('what a command or Stop does while a request is in flight (T034, SC-012
     expect(w.provider.requests).toHaveLength(1);
   });
 
+  it('an abandoned beat clears its own request from the record, and abandon with another token touches nothing', async () => {
+    const w = world();
+    const { session, gate, beat } = await inFlight(w);
+    session.abandon(ID, 'not-this-one');
+    expect(w.provider.signals[0]?.aborted).toBe(false);
+    session.abandon(ID, stored(w).inFlight?.token);
+    expect(w.provider.signals[0]?.aborted).toBe(true);
+    await beat;
+    expect(stored(w).inFlight).toBeNull();
+    expect(stored(w).counts).toMatchObject({ failures: 0, readable: 0 });
+    gate.resolve(answerText());
+  });
+
   it('coach/set off then on: the late answer of the first request is dropped by its token, the next beat asks again', async () => {
     const w = world();
     seed(w);

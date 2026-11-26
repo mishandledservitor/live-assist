@@ -41,24 +41,32 @@ export function createCoachCommands(deps: CoachCommandsDeps): CoachCommands {
     meetingId: string,
     closedToo: boolean,
     change: (record: CoachRecord, nowMs: number) => ReturnType<typeof commandChange> | null,
+    /**
+     * Runs the moment the update has landed, before the view is read: what must reach the request that was in flight when
+     * the change applied (`inFlight`, its token) and never one made afterwards.
+     */
+    applied?: (inFlight: string | null) => void,
   ): Promise<{ view: CoachView | null; applied: boolean }> {
     await deps.session.closeStale(meetingId);
     const record = await deps.records.get(meetingId);
     if (!record) return { view: null, applied: false };
     const meeting = await deps.meetings.getMeeting(meetingId);
     const nowMs = meeting ? Math.max(0, deps.now() - meeting.startedAt) : 0;
-    let applied = false;
+    let changed = false;
+    let inFlight: string | null = null;
     await deps.records.update(meetingId, {
       owner: 'command',
       // `change` is asked once, on the record as the update finds it; a no-change answer writes nothing.
       apply: (r) => {
         if (r.phase !== 'running' && !closedToo) return null;
         const next = change(r, nowMs)?.apply(r) ?? null;
-        applied = next !== null;
+        changed = next !== null;
+        inFlight = r.inFlight?.token ?? null;
         return next;
       },
     });
-    return { view: await deps.session.view(meetingId), applied };
+    if (changed) applied?.(inFlight);
+    return { view: await deps.session.view(meetingId), applied: changed };
   }
 
   async function handle(command: CoachCommand) {
@@ -80,19 +88,26 @@ export function createCoachCommands(deps: CoachCommandsDeps): CoachCommands {
           : null;
       }
       case 'coach/set': {
-        const { view, applied } = await act(command.meetingId, false, (record, nowMs) =>
-          command.on
-            ? record.switch === 'off' && record.consent.state !== 'declined'
-              ? commandChange(() => ({ switch: 'on' }))
-              : null
-            : record.switch === 'on'
-              ? // Off clears the request in flight in the same update, so a late answer can never be applied after Coach is on again.
-                commandChange(() => ({ switch: 'off', switchedOffAtMs: nowMs, inFlight: null }))
-              : null,
-        );
         // Only a command that switched Coach off aborts the request: one that changed nothing (the meeting is closing,
-        // Coach was already off) leaves the request, such as the last check, alone (FR-061).
-        if (!command.on && applied) deps.session.abandon(command.meetingId);
+        // Coach was already off) leaves the request, such as the last check, alone (FR-061). It aborts the request that was
+        // in flight when the change applied, at once, so that a slow reply can never reach a request made after Coach was
+        // switched on again.
+        const { view } = await act(
+          command.meetingId,
+          false,
+          (record, nowMs) =>
+            command.on
+              ? record.switch === 'off' && record.consent.state !== 'declined'
+                ? commandChange(() => ({ switch: 'on' }))
+                : null
+              : record.switch === 'on'
+                ? // Off clears the request in flight in the same update, so a late answer can never be applied after Coach is on again.
+                  commandChange(() => ({ switch: 'off', switchedOffAtMs: nowMs, inFlight: null }))
+                : null,
+          (token) => {
+            if (!command.on && token !== null) deps.session.abandon(command.meetingId, token);
+          },
+        );
         return view;
       }
       case 'coach/ruling':

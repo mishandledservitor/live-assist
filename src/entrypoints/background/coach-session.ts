@@ -70,8 +70,11 @@ export interface CoachSession {
   beat(meetingId: string, matches: LineMatches): Promise<CoachBeatReply>;
   /** The Stop flow: abandons the request in flight, makes the one last check if allowed, closes the record. Never throws. */
   finish(meetingId: string, matches: LineMatches | undefined): Promise<void>;
-  /** Coach was switched off or the meeting stopped: the request in flight is abandoned (not a failure, FR-061). */
-  abandon(meetingId: string): void;
+  /**
+   * Coach was switched off or the meeting stopped: the request in flight is abandoned (not a failure, FR-061). With a token,
+   * only the request that carries it: a late call never reaches a request made afterwards.
+   */
+  abandon(meetingId: string, token?: string): void;
   /** Closes the meeting's record as not checked (interrupted) when it is stale; sends nothing. */
   closeStale(meetingId: string): Promise<void>;
   /** Closes every open record that is not being closed by a last check here; sends nothing (FR-051). */
@@ -399,7 +402,13 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
       }
       // Update 2: applied only if this request is still the record's current one (completeBeat checks the token, the switch
       // and the phase). An abandoned request writes nothing at all.
-      if (outcome.kind !== 'aborted') {
+      if (outcome.kind === 'aborted') {
+        // Nothing of the answer is written, but the beat's own request is no longer in flight: its token goes, and only its own.
+        await deps.records.update(
+          meetingId,
+          beatChange((r) => (r.inFlight?.token === sending.token ? { inFlight: null } : null)),
+        );
+      } else {
         const result = outcome;
         await deps.records.update(
           meetingId,
@@ -528,9 +537,9 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
     }
   }
 
-  function abandon(meetingId: string): void {
+  function abandon(meetingId: string, token?: string): void {
     const entry = live.get(meetingId);
-    if (!entry) return;
+    if (!entry || (token !== undefined && entry.token !== token)) return;
     if (entry.reason === null) entry.reason = 'abandoned';
     entry.controller.abort();
   }

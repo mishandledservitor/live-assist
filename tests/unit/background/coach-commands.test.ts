@@ -143,6 +143,53 @@ describe('coach/set (FR-015)', () => {
     gate.resolve(answerText());
   });
 
+  it('a switch-off whose reply is slow never aborts a request made after Coach was switched on again', async () => {
+    const w = world();
+    seed(w);
+    const first = commandsFor(w);
+    const hold = deferred<void>();
+    // The first command's view is read late: everything below happens between its update and its reply.
+    const slowView: typeof first.session.view = async (id) => {
+      await hold.promise;
+      return first.session.view(id);
+    };
+    const slow = createCoachCommands({
+      session: { ...first.session, view: slowView },
+      records: w.store,
+      checklists: first.checklists,
+      meetings: { getMeeting: () => Promise.resolve(structuredClone(w.meeting)) },
+      now: w.now,
+    });
+    const gate = deferred<string>();
+    w.provider.then({ kind: 'gate', gate: gate.promise });
+    const beatA = first.session.beat(ID, w.matches());
+    await flush();
+    const off = slow.handle(setCmd(false));
+    await flush();
+    expect(stored(w).switch).toBe('off');
+    // Abandoned when the switch-off applied, not when its reply is made.
+    const abandonedOnApply = w.provider.signals[0]?.aborted;
+    // On again, and the next beat makes a new request.
+    await run(first, setCmd(true));
+    const second = deferred<string>();
+    w.provider.then({ kind: 'gate', gate: second.promise });
+    const beatB = first.session.beat(ID, w.matches());
+    await flush();
+    expect(w.provider.requests).toHaveLength(2);
+    hold.resolve();
+    await off;
+    await flush();
+    expect(w.provider.signals[1]?.aborted).toBe(false);
+    expect(w.provider.signals[0]?.aborted).toBe(true);
+    expect(abandonedOnApply).toBe(true);
+    second.resolve(answerText());
+    await beatB;
+    await beatA;
+    expect(stored(w).inFlight).toBeNull();
+    expect(stored(w).counts.readable).toBe(1);
+    gate.resolve(answerText());
+  });
+
   it('on again resumes; on after the other party declined is refused and the view comes back unchanged', async () => {
     const w = world();
     seed(w, { switch: 'off', switchedOffAtMs: 5_000 });
@@ -435,7 +482,8 @@ describe('coach/set off during the Stop flow (FR-061)', () => {
 
   it('abandons nothing when the command changed nothing, such as Coach switched off twice', async () => {
     const w = world();
-    seed(w, { switch: 'off', switchedOffAtMs: 20_000 });
+    // A request is recorded in flight, so that a switch-off that applies has one to abandon (by its token).
+    seed(w, { switch: 'off', switchedOffAtMs: 20_000, inFlight: { token: 't1', since: 19_000 } });
     const base = coachSession(w);
     let abandoned = 0;
     const commands = createCoachCommands({
