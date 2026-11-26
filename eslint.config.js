@@ -43,6 +43,29 @@ const CAPTIONS_IMPORT = {
   message: "Ask, naming and the transcript model never see Meet's kept captions: do not import src/core/captions here.",
 };
 
+// 023 (FR-058, research R11): a checklist pattern is run only in a worker the extension can stop. A badly backtracking
+// pattern holds the thread it runs on, and the service worker's thread mints every transcription key. So nothing that
+// runs a pattern may be imported by the service worker, the offscreen document or the side panel, except the two worker
+// files. Types are harmless and stay importable.
+const COACH_PATTERN_IMPORTS = [
+  {
+    group: ['**/coach/match'],
+    allowTypeImports: true,
+    message:
+      'match.ts runs checklist patterns: only the two pattern workers, spikes and tests may import it (023 R11).',
+  },
+  {
+    group: ['**/coach/checklist'],
+    importNames: ['compilePattern', 'patternMatches', 'parseChecklist', 'approvedLineClashes'],
+    message: 'These run checklist patterns: use parseChecklistShape here, and run patterns in a worker (023 R11).',
+  },
+  {
+    group: ['**/coach/import'],
+    importNames: ['stressCheck'],
+    message: 'stressCheck runs checklist patterns: only the side panel import worker may call it (023 R11).',
+  },
+];
+
 // What nothing in src/core may import.
 const CORE_IMPORT_PATTERNS = [
   {
@@ -55,6 +78,15 @@ const CORE_IMPORT_PATTERNS = [
   },
   PLATFORMS_IMPORT,
   CHAT_SDK_IMPORT,
+];
+
+const SIDEPANEL_PATTERNS = [
+  PLATFORMS_IMPORT,
+  CHAT_SDK_IMPORT,
+  {
+    group: ['**/storage/settings-store', '@/storage/settings-store'],
+    message: 'The side panel never reads the key: use storage/panel-settings-store (001 FR-003a).',
+  },
 ];
 
 export default tseslint.config(
@@ -132,20 +164,24 @@ export default tseslint.config(
     // Red-team 2026-10-08 (001 FR-003a): the side panel never reads the API key, so it may not import the full store.
     files: ['src/entrypoints/sidepanel/**'],
     rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            PLATFORMS_IMPORT,
-            CHAT_SDK_IMPORT,
-            {
-              group: ['**/storage/settings-store', '@/storage/settings-store'],
-              message: 'The side panel never reads the key: use storage/panel-settings-store (001 FR-003a).',
-            },
-          ],
-        },
-      ],
+      'no-restricted-imports': ['error', { patterns: [...SIDEPANEL_PATTERNS, ...COACH_PATTERN_IMPORTS] }],
     },
+  },
+  {
+    // The service worker and the offscreen document (023 R11): the same boundary, and the base patterns again.
+    files: ['src/entrypoints/background/**', 'src/entrypoints/offscreen/**'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [PLATFORMS_IMPORT, CHAT_SDK_IMPORT, ...COACH_PATTERN_IMPORTS] }],
+    },
+  },
+  {
+    // The two files that run a pattern on a thread that can be stopped keep every other boundary of their folder.
+    files: ['src/entrypoints/offscreen/coach-matcher.worker.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [PLATFORMS_IMPORT, CHAT_SDK_IMPORT] }] },
+  },
+  {
+    files: ['src/entrypoints/sidepanel/checklist-check.worker.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: SIDEPANEL_PATTERNS }] },
   },
   {
     files: ['src/platforms/**'],

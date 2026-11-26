@@ -205,3 +205,95 @@ describe('lint boundary: src/core/coach', () => {
     expect(await ruleIds(probe, code)).toEqual([]);
   });
 });
+
+// 023 T032 (FR-058, research R11): the checklist's patterns run only in a worker that can be stopped. The service
+// worker, the offscreen document's own thread and the side panel's own thread may not import anything that runs one.
+describe('lint boundary: running a checklist pattern', () => {
+  const FORBIDDEN_IMPORTS = [
+    'import { parseChecklist } from "@/core/coach/checklist";\nexport const p = parseChecklist;\n',
+    'import { parseChecklist } from "../../core/coach/checklist";\nexport const p = parseChecklist;\n',
+    'import { compilePattern } from "../../core/coach/checklist";\nexport const p = compilePattern;\n',
+    'import { patternMatches } from "@/core/coach/checklist";\nexport const p = patternMatches;\n',
+    'import { approvedLineClashes } from "@/core/coach/checklist";\nexport const p = approvedLineClashes;\n',
+    'import * as checklist from "@/core/coach/checklist";\nexport const c = checklist;\n',
+    'import { compileMatchers } from "@/core/coach/match";\nexport const m = compileMatchers;\n',
+    'import * as match from "../../core/coach/match";\nexport const m = match;\n',
+    'import { stressCheck } from "@/core/coach/import";\nexport const s = stressCheck;\n',
+  ];
+  const ALLOWED_IMPORTS = [
+    'import { parseChecklistShape } from "@/core/coach/checklist";\nexport const p = parseChecklistShape;\n',
+    'import type { Checklist } from "@/core/coach/checklist";\nexport type C = Checklist;\n',
+    'import type { LineMatches } from "../../core/coach/match";\nexport type L = LineMatches;\n',
+    'import { importLimits } from "@/core/coach/import";\nexport const i = importLimits;\n',
+  ];
+
+  it.each([
+    'src/entrypoints/background/__probe__.ts',
+    'src/entrypoints/background/coach-session.ts',
+    'src/entrypoints/offscreen/__probe__.ts',
+    'src/entrypoints/offscreen/host.ts',
+    'src/entrypoints/sidepanel/__probe__.ts',
+    'src/entrypoints/sidepanel/components/CoachSettings.tsx',
+  ])('%s may not import what runs a pattern', async (path) => {
+    for (const code of FORBIDDEN_IMPORTS) expect(await ruleIds(path, code), code).toContain('no-restricted-imports');
+  });
+
+  it.each([
+    'src/entrypoints/background/__probe__.ts',
+    'src/entrypoints/offscreen/__probe__.ts',
+    'src/entrypoints/sidepanel/__probe__.ts',
+  ])('%s may import the shape check, types and the import limits', async (path) => {
+    for (const code of ALLOWED_IMPORTS) expect(await ruleIds(path, code), code).toEqual([]);
+  });
+
+  it('the matcher on the offscreen thread may import types from match.ts and no value', async () => {
+    const path = 'src/entrypoints/offscreen/coach-matcher.ts';
+    expect(
+      await ruleIds(path, 'import type { LineMatches } from "../../core/coach/match";\nexport type L = LineMatches;\n'),
+    ).toEqual([]);
+    expect(
+      await ruleIds(
+        path,
+        'import { type LineMatches, matchLines } from "../../core/coach/match";\nexport const m = matchLines;\n',
+      ),
+    ).toContain('no-restricted-imports');
+    expect(
+      await ruleIds(path, 'import { compileMatchers } from "@/core/coach/match";\nexport const m = compileMatchers;\n'),
+    ).toContain('no-restricted-imports');
+  });
+
+  it.each([
+    'src/entrypoints/offscreen/coach-matcher.worker.ts',
+    'src/entrypoints/sidepanel/checklist-check.worker.ts',
+    'spikes/lib/coach-replay.ts',
+    'tests/unit/core/coach/__probe__.ts',
+    'src/core/coach/import.ts',
+  ])('%s may', async (path) => {
+    for (const code of FORBIDDEN_IMPORTS) expect(await ruleIds(path, code), code).toEqual([]);
+  });
+
+  it('the two worker files keep the boundaries of their folders', async () => {
+    const chat = 'import OpenAI from "openai";\nexport const o = OpenAI;\n';
+    const platforms = 'import * as m from "@/platforms/meet/locators";\nexport const x = m;\n';
+    const store = 'import { SettingsStore } from "@/storage/settings-store";\nexport const s = SettingsStore;\n';
+    for (const path of [
+      'src/entrypoints/offscreen/coach-matcher.worker.ts',
+      'src/entrypoints/sidepanel/checklist-check.worker.ts',
+    ]) {
+      expect(await ruleIds(path, chat)).toContain('no-restricted-imports');
+      expect(await ruleIds(path, platforms)).toContain('no-restricted-imports');
+    }
+    expect(await ruleIds('src/entrypoints/sidepanel/checklist-check.worker.ts', store)).toContain(
+      'no-restricted-imports',
+    );
+  });
+
+  it('the panel and the service worker keep their own boundaries beside the new one', async () => {
+    const store = 'import { SettingsStore } from "@/storage/settings-store";\nexport const s = SettingsStore;\n';
+    const platforms = 'import * as m from "@/platforms/meet/locators";\nexport const x = m;\n';
+    expect(await ruleIds('src/entrypoints/sidepanel/__probe__.ts', store)).toContain('no-restricted-imports');
+    expect(await ruleIds('src/entrypoints/sidepanel/__probe__.ts', platforms)).toContain('no-restricted-imports');
+    expect(await ruleIds('src/entrypoints/background/__probe__.ts', store)).toEqual([]);
+    expect(await ruleIds('src/entrypoints/background/__probe__.ts', platforms)).toContain('no-restricted-imports');
+  });
+});

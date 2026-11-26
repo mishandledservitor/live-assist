@@ -1,6 +1,6 @@
 // 022 T005, T013 (contracts/checklist-format.md): a checklist file is returned whole or refused with every problem.
-import { describe, expect, it } from 'vitest';
-import { parseChecklist } from '@/core/coach/checklist';
+import { describe, expect, it, vi } from 'vitest';
+import { approvedLineClashes, parseChecklist, parseChecklistShape } from '@/core/coach/checklist';
 import { readFileSync } from 'node:fs';
 import { RAW_CHECKLIST, RAW_CHECKLIST_V2 } from './support';
 
@@ -227,5 +227,60 @@ describe('parseChecklist, version 2', () => {
     raw.items[1]!.dueBy = 0;
     raw.items[0]!.label = '';
     expect(errorsOf(raw)).toHaveLength(2);
+  });
+});
+
+// 023 T032 (FR-058, research R11): the shape check compiles patterns and runs none; the approved-lines rule runs them.
+describe('parseChecklist split', () => {
+  const clashing = () => {
+    const raw = clone();
+    raw.approvedLines.push('The first fourteen days are a trial of the kite, so a refund is simple.');
+    return raw;
+  };
+  const shapeOf = (raw: unknown) => {
+    const result = parseChecklistShape(raw);
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    return result.checklist;
+  };
+
+  it('parseChecklistShape accepts a file whose pattern matches an approved line, and runs no checklist pattern', () => {
+    const sources = new Set<string>(RAW_CHECKLIST.neverSay.flatMap((e) => ('pattern' in e ? [e.pattern] : [])));
+    const test = vi.spyOn(RegExp.prototype, 'test');
+    const exec = vi.spyOn(RegExp.prototype, 'exec');
+    expect(parseChecklistShape(clashing()).ok).toBe(true);
+    const ran = [...test.mock.contexts, ...exec.mock.contexts].filter((re) => sources.has((re as RegExp).source));
+    test.mockRestore();
+    exec.mockRestore();
+    expect(ran).toEqual([]);
+  });
+
+  it('parseChecklistShape refuses a pattern that does not compile and every other shape error', () => {
+    const raw = clone();
+    raw.neverSay[1]!.pattern = '(';
+    raw.items[0]!.label = '';
+    const result = parseChecklistShape(raw);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors).toHaveLength(2);
+    expect(parseChecklistShape(null)).toEqual({ ok: false, errors: ['The checklist must be a JSON object.'] });
+  });
+
+  it('approvedLineClashes names the entry and the line, one error for each pair', () => {
+    const errors = approvedLineClashes(shapeOf(clashing()));
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toMatch(/refund-window.*fourteen days are a trial/);
+    expect(errors[1]).toMatch(/trial.*fourteen days are a trial/);
+    expect(approvedLineClashes(shapeOf(clone()))).toEqual([]);
+  });
+
+  it('parseChecklist is the two together: shape errors first, then clashes', () => {
+    const result = parseChecklist(clashing());
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors).toEqual(approvedLineClashes(shapeOf(clashing())));
+    const mixed = clashing();
+    mixed.items[0]!.label = '';
+    const errors = errorsOf(mixed);
+    expect(errors).toHaveLength(3);
+    expect(errors[0]).toMatch(/items\[0\]/);
+    expect(errors.slice(1).every((e) => e.startsWith('neverSay'))).toBe(true);
   });
 });

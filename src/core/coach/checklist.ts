@@ -74,8 +74,52 @@ function compiles(source: unknown): source is string {
   }
 }
 
+interface Shape {
+  errors: string[];
+  neverSay: NeverSayEntry[];
+  approvedLines: string[];
+  checklist: Checklist | null;
+}
+
+/** Every rule of the format except the approved-lines rule. Compiles each pattern; runs none (023 research R11). */
+function readShape(value: unknown): Shape {
+  if (!isRecord(value))
+    return { errors: ['The checklist must be a JSON object.'], neverSay: [], approvedLines: [], checklist: null };
+  return readRecord(value);
+}
+
+/** The checklist's shape: every rule except the approved-lines rule, which runs patterns (`approvedLineClashes`). */
+export function parseChecklistShape(value: unknown): ParsedChecklist {
+  const { errors, checklist } = readShape(value);
+  return checklist && errors.length === 0 ? { ok: true, checklist } : { ok: false, errors };
+}
+
+/**
+ * Research R7: a pattern that fires on a sentence the script tells the host to say would teach hosts to ignore it.
+ * This runs the patterns, so it belongs in a worker that can be stopped (023 FR-058).
+ */
+export function approvedLineClashes(checklist: Pick<Checklist, 'neverSay' | 'approvedLines'>): string[] {
+  const errors: string[] = [];
+  for (const entry of checklist.neverSay) {
+    if (entry.kind !== 'pattern') continue;
+    const pattern = compilePattern(entry.pattern);
+    for (const line of checklist.approvedLines)
+      if (patternMatches(pattern, line))
+        errors.push(`neverSay (${entry.id}): the pattern matches the approved line "${line}".`);
+  }
+  return errors;
+}
+
+/** The shape and the approved-lines rule together: the whole of 022's validator. Runs patterns. */
 export function parseChecklist(value: unknown): ParsedChecklist {
-  if (!isRecord(value)) return { ok: false, errors: ['The checklist must be a JSON object.'] };
+  const shape = readShape(value);
+  if (!isRecord(value)) return { ok: false, errors: shape.errors };
+  const errors = [...shape.errors, ...approvedLineClashes(shape)];
+  if (errors.length > 0 || !shape.checklist) return { ok: false, errors };
+  return { ok: true, checklist: shape.checklist };
+}
+
+function readRecord(value: Record<string, unknown>): Shape {
   const errors: string[] = [];
   const knownVersion = value.version === 1 || value.version === 2;
   if (!knownVersion) errors.push('version must be 1 or 2.');
@@ -188,18 +232,11 @@ export function parseChecklist(value: unknown): ParsedChecklist {
     else errors.push(`approvedLines[${i}] must be 1 to 2,000 characters.`);
   });
 
-  // Research R7: a pattern that fires on a sentence the script tells the host to say would teach hosts to ignore it.
-  for (const entry of neverSay) {
-    if (entry.kind !== 'pattern') continue;
-    const pattern = compilePattern(entry.pattern);
-    for (const line of approvedLines)
-      if (patternMatches(pattern, line))
-        errors.push(`neverSay (${entry.id}): the pattern matches the approved line "${line}".`);
-  }
-
-  if (errors.length > 0) return { ok: false, errors };
+  if (errors.length > 0) return { errors, neverSay, approvedLines, checklist: null };
   return {
-    ok: true,
+    errors,
+    neverSay,
+    approvedLines,
     checklist: {
       version: value.version as 1 | 2,
       name: value.name as string,
