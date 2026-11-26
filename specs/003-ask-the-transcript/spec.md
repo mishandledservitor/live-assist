@@ -181,7 +181,7 @@ The user asks in Greek about a meeting held mostly in English (or vice versa); t
 - **FR-014a**: The side panel MUST NOT be able to read a chat key: it writes a candidate key once for checking and receives only the last four characters. The service worker holds the keys and makes every chat request; the answer reaches the panel as streamed text only.
 - **FR-015**: The Ask area MUST show which model answers and its current state when it is not simply ready (no key, key rejected, unreachable, answering); each answer MUST show which model wrote it.
 - **FR-016**: First-run setup and the Settings screen MUST state truthfully that the transcript so far and the chat are sent to the selected provider each time a question is asked, and what that provider says it retains; the app MUST NOT imply a privacy guarantee it does not have.
-- **FR-017**: Transcript and chat content MUST be sent only to the selected chat provider, only when the user sends a question; nothing is sent to it in the background. Checking a key sends no transcript or chat content.
+- **FR-017**: Transcript and chat content MUST be sent only to the selected chat provider, only when the user sends a question; nothing is sent to it in the background, with one exception: while Coach (022) is switched on for a meeting, which is opt-in per meeting, shown in the status line and capped, that meeting's settled transcript lines are sent to the chat provider chosen for Coach during the call (design decision 114, owner 2026-11-26). Checking a key sends no transcript or chat content.
 
 **Failure behaviour**
 

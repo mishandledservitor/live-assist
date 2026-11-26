@@ -70,7 +70,7 @@ A new user installs live-assist and only wants the live transcript. Setup lets t
 ### Functional Requirements
 
 - **FR-001**: Settings MUST offer one tick box, `Ask questions about the meeting`, as the first line under the **Questions** heading, that turns Ask on and off, on by default for every user (decision 103).
-- **FR-002**: While Ask is off, the main view MUST NOT show the question box, `Ask`, `Stop`, the missing-key line, the model label, the conversation strip, citations, or the notes control for the next meeting or for the meeting shown.
+- **FR-002**: While Ask is off, the main view MUST NOT show the question box, `Ask`, `Stop`, the missing-key line, the model label, the conversation strip, citations, or the notes control for the next meeting or for the meeting shown. One exception: Coach (022) has its own switch and its own provider and key entry in Settings, separate from Ask's, and while Coach is on it shows the notes control itself (design decision 116, 2026-11-26).
 - **FR-003**: While Ask is off, Settings MUST NOT show the provider choice, the chat key field or the provider-retention text; the **Questions** heading and the Ask tick box stay visible.
 - **FR-004**: While Ask is off, the extension MUST NOT send anything to OpenAI or Anthropic.
 - **FR-005**: Turning Ask off MUST NOT delete the stored chat key, provider, model, questions and answers, or notes; turning it on again MUST restore the Ask and notes elements with that data, without re-entering the key.

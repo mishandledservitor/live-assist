@@ -215,7 +215,8 @@ Everything the coach's runtime needs, none of it built here:
 - The consent reminder at Start, always shown while Coach is on whatever the reminder setting, saying the conversation is sent to that provider during the call.
 - The strip above the transcript: labels with ticks in call order, the next open one highlighted, one suggestion line, a risk line, a slip warning with the right figure; switchable off. The `They agreed` and `They declined` buttons for an unclear answer, and the one line telling the host to turn the transcript off after a no. The must-hit warning.
 - Coach's own entry in Settings for provider and key, separate from Ask's, and the notes control shown by Coach when Ask is off (decision 116). Importing a checklist file in Settings and where it is stored.
-- The disclosure texts: that the transcript and the notes are sent during the call while Coach is on (decisions 114, 115).
+- The disclosure texts: that the transcript and the notes are sent during the call while Coach is on (decisions 114, 115). 003 FR-016 still says content is sent "each time a question is asked" and needs the same narrow amendment then.
+- 017 FR-003 (Settings hides the provider and key while Ask is off) and FR-004 (nothing is sent to OpenAI or Anthropic while Ask is off) contradict Coach running with Ask off. No ruling names them, so they are not amended here; the runtime feature puts them to the owner (decision 116).
 - Suggestions: grounding (a line reference or a notes mark), never naming or gendering an unidentified speaker, changing at most once every 30 seconds.
 - The coach's final state stored with the meeting in its own store, deleted with it, downloadable as its own file, never merged into the transcript or its export.
 - Meet only: the switch unavailable elsewhere, saying why (decision 118).
