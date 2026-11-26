@@ -4,7 +4,15 @@ import { describe, expect, it } from 'vitest';
 import type { CoachAnswer } from '@/core/coach/answer';
 import { checkConsent } from '@/core/coach/consent';
 import { coachLines, lineRef } from '@/core/coach/lines';
-import { applyAnswer, applyConsent, EMPTY_TICKS, mustHitOverdue, rejudge, type TickState } from '@/core/coach/ticks';
+import {
+  applyAnswer,
+  applyConsent,
+  EMPTY_TICKS,
+  mustHitOverdue,
+  rejudge,
+  setDoubt,
+  type TickState,
+} from '@/core/coach/ticks';
 import type { TranscriptSegment } from '@/core/transcript/model';
 import { HOST, MEETING, matchesOf, parsed, seg } from './support';
 
@@ -208,6 +216,111 @@ describe('applyConsent', () => {
     const lines = linesOf(CALL);
     const state = applyConsent(EMPTY_TICKS, checklist, consentOf(lines), lines, 20_000);
     expect(rejudge(state, linesOf(CALL.slice(2))).ticks.notice).toBeDefined();
+  });
+});
+
+// 023 T007 (FR-034, research R6): a doubt is the other party's, logged on a line that was sent, is current and settled.
+describe('doubts', () => {
+  const risk = (ref: string, text = 'Worried about the monthly price') => ({ text, ref });
+  const doubtsOf = (state: TickState) => state.doubts.map((d) => [d.lineId, d.text, d.dealtWith]);
+
+  it('starts with none, and a risk on a settled line of a named other party is logged with its words and time', () => {
+    expect(EMPTY_TICKS.doubts).toEqual([]);
+    const { state, ignored } = apply(EMPTY_TICKS, { risks: [risk('L4')] });
+    expect(ignored).toBe(0);
+    expect(state.doubts).toEqual([
+      {
+        key: 'm1:mixed:4 Worried about the monthly price',
+        text: 'Worried about the monthly price',
+        lineId: 'm1:mixed:4',
+        lineText: 'That works.',
+        atMs: 30_000,
+        dealtWith: false,
+      },
+    ]);
+  });
+
+  it("counts a risk on the host's line, an unidentified line, a line never sent or an unknown reference as ignored", () => {
+    const { state, ignored } = apply(EMPTY_TICKS, {
+      risks: [risk('L3'), risk('L5'), risk('L99'), risk('L6', 'The host said a price')],
+    });
+    expect(state.doubts).toEqual([]);
+    expect(ignored).toBe(4);
+  });
+
+  it('counts a risk on a line that was never sent as ignored, though the line exists', () => {
+    const sentOnly = CALL.slice(0, 3);
+    const lines = linesOf(CALL);
+    const sent = sentOf(sentOnly);
+    const { state, ignored } = applyAnswer(EMPTY_TICKS, answer({ risks: [risk('L4')] }), {
+      checklist,
+      lines,
+      sent,
+      nowMs: 30_000,
+      asked: [],
+    });
+    expect(state.doubts).toEqual([]);
+    expect(ignored).toBe(1);
+  });
+
+  it('counts a risk on a line that is not settled as ignored', () => {
+    const pending = [...CALL, seg(7, 'pending', 'Not sure about the price.', 20_000)];
+    const { state, ignored } = apply(EMPTY_TICKS, { risks: [risk('L7')] }, pending);
+    expect(state.doubts).toEqual([]);
+    expect(ignored).toBe(1);
+  });
+
+  it('logs one doubt for the same line and words, keeps its flag, and takes the same line with other words', () => {
+    const first = apply(EMPTY_TICKS, { risks: [risk('L4')] }).state;
+    const marked = setDoubt(first, first.doubts[0]!.key, true);
+    const again = apply(marked, { risks: [risk('L4'), risk('L4', 'Wants to ask a partner')] }, CALL, 45_000);
+    expect(doubtsOf(again.state)).toEqual([
+      ['m1:mixed:4', 'Worried about the monthly price', true],
+      ['m1:mixed:4', 'Wants to ask a partner', false],
+    ]);
+    expect(again.ignored).toBe(0);
+    expect(again.state.doubts[0]!.atMs).toBe(30_000);
+  });
+
+  it('is withdrawn by re-judging when its line changes or is gone, and kept when it does not', () => {
+    const state = apply(EMPTY_TICKS, { risks: [risk('L4'), risk('L6')] }, [
+      ...CALL.slice(0, 5),
+      seg(6, 'lead', 'The price is a worry for me.', 17_000, 19_000),
+    ]).state;
+    expect(state.doubts).toHaveLength(2);
+    const edited = [
+      ...CALL.slice(0, 3),
+      { ...CALL[3]!, text: 'That works for us.' },
+      CALL[4]!,
+      seg(6, 'lead', 'The price is a worry for me.', 17_000, 19_000),
+    ];
+    expect(doubtsOf(rejudge(state, linesOf(edited)))).toEqual([
+      ['m1:mixed:6', 'Worried about the monthly price', false],
+    ]);
+    expect(rejudge(state, linesOf(edited.slice(0, 3))).doubts).toEqual([]);
+    const relabelled = [...edited.slice(0, 5), { ...edited[5]!, labelOverride: HOST }];
+    expect(rejudge(state, linesOf(relabelled)).doubts.map((d) => d.lineId)).toEqual([]);
+  });
+
+  it('setDoubt marks one doubt dealt with and back, and leaves the rest and the other fields alone', () => {
+    const state = apply(EMPTY_TICKS, { risks: [risk('L4'), risk('L4', 'Another worry')] }).state;
+    const [a, b] = state.doubts;
+    const done = setDoubt(state, a!.key, true);
+    expect(done.doubts.map((d) => d.dealtWith)).toEqual([true, false]);
+    expect(done.ticks).toBe(state.ticks);
+    expect(setDoubt(done, a!.key, false).doubts.map((d) => d.dealtWith)).toEqual([false, false]);
+    expect(setDoubt(state, 'no such key', true)).toBe(state);
+    expect(setDoubt(done, a!.key, true)).toBe(done);
+    void b;
+  });
+
+  it('a dealt-with doubt is not reopened by the same risk arriving again', () => {
+    const state = setDoubt(
+      apply(EMPTY_TICKS, { risks: [risk('L4')] }).state,
+      'm1:mixed:4 Worried about the monthly price',
+      true,
+    );
+    expect(apply(state, { risks: [risk('L4')] }).state.doubts[0]!.dealtWith).toBe(true);
   });
 });
 

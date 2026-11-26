@@ -41,7 +41,7 @@ Import limits, checked by the importer on top of the format's rules (FR-005): fi
 | `ticks` | `TickState` (022) with `doubts` added | a tick by the confirmation has `lineId: null`, `by: 'start'` |
 | `patternSlips` | `{ entry, lineId, atMs }[]` | |
 | `dismissedSlip` | `{ entry, lineId }` or null | the warning last dismissed |
-| `doubts` | `{ text, lineId, atMs, dealtWith: boolean }[]` | inside `ticks` |
+| `doubts` | `{ key, text, lineId, lineText, atMs, dealtWith: boolean }[]` | inside `ticks`. `key` is the line id and the words (the commands name a doubt by it); `lineText` is the line as it was when logged, so a changed line withdraws the doubt; it is never shown or written to the record file |
 | `suggestion` | `{ text, lineId or null, fromNotes, shownAtMs }` or null | |
 | `overdue` | `Record<itemId, minute>` | first minute each item was seen overdue |
 | `counts` | `{ readable, unreadable, failures, dropped, ignored, withdrawn }` | `readable` is what the limit of 360 counts; the last check is not counted |

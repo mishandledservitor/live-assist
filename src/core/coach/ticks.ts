@@ -28,15 +28,33 @@ export interface JudgedSlip {
   text: string;
 }
 
+/**
+ * Something the other party raised that the host should keep in mind (023 FR-034, research R6). It rests on one line of a
+ * named other party and goes when that line changes. `dealtWith` is the user's flag: the model is never asked.
+ */
+export interface Doubt {
+  /** The line id and the words together: how the panel and the commands name one doubt. */
+  key: string;
+  /** The coach's words, not a quote. */
+  text: string;
+  lineId: string;
+  /** The line's text when the doubt was logged: what re-judging compares against. */
+  lineText: string;
+  atMs: number;
+  dealtWith: boolean;
+}
+
 export interface TickState {
   ticks: Record<string, Tick>;
   /** Items whose tick was withdrawn and that the next request must put to the model again. */
   rejudge: string[];
   /** Never-say slips the model reported on a line spoken by the host (FR-008). */
   judgedSlips: JudgedSlip[];
+  /** What the other party raised (023 FR-034). */
+  doubts: Doubt[];
 }
 
-export const EMPTY_TICKS: TickState = Object.freeze({ ticks: {}, rejudge: [], judgedSlips: [] });
+export const EMPTY_TICKS: TickState = Object.freeze({ ticks: {}, rejudge: [], judgedSlips: [], doubts: [] });
 
 export interface ApplyContext {
   checklist: Checklist;
@@ -64,6 +82,7 @@ export function applyAnswer(
   };
   const ticks = { ...state.ticks };
   const judgedSlips = [...state.judgedSlips];
+  const doubts = [...state.doubts];
   let ignored = 0;
 
   for (const { item: itemId, ref } of answer.done) {
@@ -91,10 +110,28 @@ export function applyAnswer(
       judgedSlips.push({ entry: entry.id, lineId: line.id, text: line.text });
   }
 
-  return { state: { ticks, rejudge: state.rejudge.filter((id) => !ctx.asked.includes(id)), judgedSlips }, ignored };
+  // A doubt rests on a line that was sent, is current and settled and was spoken by a named other party (FR-034).
+  for (const { text, ref } of answer.risks) {
+    const line = cited(ref);
+    if (!line || line.role !== 'other') ignored += 1;
+    else if (!doubts.some((d) => d.lineId === line.id && d.text === text))
+      doubts.push({
+        key: `${line.id} ${text}`,
+        text,
+        lineId: line.id,
+        lineText: line.text,
+        atMs: ctx.nowMs,
+        dealtWith: false,
+      });
+  }
+
+  return {
+    state: { ticks, rejudge: state.rejudge.filter((id) => !ctx.asked.includes(id)), judgedSlips, doubts },
+    ignored,
+  };
 }
 
-/** Withdraws every model tick and judged slip whose line changed or is gone, and queues those items (FR-015). */
+/** Withdraws every model tick, judged slip and doubt whose line changed or is gone, and queues the ticked items (FR-015). */
 export function rejudge(state: TickState, lines: readonly CoachLine[]): TickState {
   const byId = new Map(lines.map((line) => [line.id, line]));
   const unchanged = (lineId: string, role: SpeakerRole, text: string) => {
@@ -109,7 +146,14 @@ export function rejudge(state: TickState, lines: readonly CoachLine[]): TickStat
     else if (!queue.includes(tick.item)) queue.push(tick.item);
   }
   const judgedSlips = state.judgedSlips.filter((s) => unchanged(s.lineId, 'host', s.text));
-  return { ticks, rejudge: queue, judgedSlips };
+  const doubts = state.doubts.filter((d) => unchanged(d.lineId, 'other', d.lineText));
+  return { ticks, rejudge: queue, judgedSlips, doubts };
+}
+
+/** The user's flag on one doubt (023 FR-034). An unknown key, or a flag already as asked, changes nothing. */
+export function setDoubt(state: TickState, key: string, dealtWith: boolean): TickState {
+  if (!state.doubts.some((d) => d.key === key && d.dealtWith !== dealtWith)) return state;
+  return { ...state, doubts: state.doubts.map((d) => (d.key === key ? { ...d, dealtWith } : d)) };
 }
 
 /**
