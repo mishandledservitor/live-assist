@@ -249,8 +249,16 @@ describe('the suggestion, the limit, entries switched off and speaker names', ()
   });
 
   it('names the never-say entries that are no longer checked, and whether the question is still listened for', () => {
-    const v = view(record({ patternsOff: ['trial', 'gone'], consentOff: true }));
-    expect(v.patternsOff).toEqual([{ id: 'trial', label: 'The word "trial"' }]);
+    const v = view(
+      record({
+        patternsOff: [
+          { id: 'trial', sinceMs: 750_000 },
+          { id: 'gone', sinceMs: 1 },
+        ],
+        consentOff: true,
+      }),
+    );
+    expect(v.patternsOff).toEqual([{ id: 'trial', label: 'The word "trial"', sinceMs: 750_000 }]);
     expect(v.consentOff).toBe(true);
     expect(view(record()).patternsOff).toEqual([]);
   });

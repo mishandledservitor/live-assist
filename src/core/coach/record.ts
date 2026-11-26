@@ -132,8 +132,8 @@ export interface CoachRecord {
   consent: RecordConsent;
   /** The end of the latest line an answered request covered. */
   checkedUntilMs: number;
-  /** Never-say entries switched off for overrunning (FR-059). */
-  patternsOff: string[];
+  /** Never-say entries switched off for overrunning (FR-059), each with the meeting-clock time of the beat that saw it. */
+  patternsOff: { id: string; sinceMs: number }[];
   consentOff: boolean;
   inFlight: { token: string; since: number } | null;
   /** The coach's conversation, while the meeting runs. Removed when the record is closed. */

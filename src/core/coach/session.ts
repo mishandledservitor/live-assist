@@ -102,7 +102,12 @@ export function prepareBeat(record: CoachRecord, input: BeatInput): PreparedBeat
   const lines = coachLines(input.meeting, input.segments, input.final ? Number.POSITIVE_INFINITY : input.nowMs);
 
   const consentOff = record.consentOff || input.matches.consentOff;
-  const patternsOff = [...new Set([...record.patternsOff, ...input.matches.off])];
+  const patternsOff = [
+    ...record.patternsOff,
+    ...input.matches.off
+      .filter((id) => !record.patternsOff.some((p) => p.id === id))
+      .map((id) => ({ id, sinceMs: input.nowMs })),
+  ];
 
   // Consent: declined is final; otherwise it follows the lines and the user's ruling on the pair (FR-014).
   const asked = consentOff ? [] : input.matches.asked;

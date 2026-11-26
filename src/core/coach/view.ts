@@ -46,7 +46,7 @@ export interface CoachView {
   /** The call was not checked to its end: from when, and why. */
   unchecked: { fromMs: number; why: UncheckedWhy } | null;
   /** Never-say entries switched off for the meeting, and whether the transcript question is no longer listened for. */
-  patternsOff: { id: string; label: string }[];
+  patternsOff: { id: string; label: string; sinceMs: number }[];
   consentOff: boolean;
   groups: { name: string | null; items: ViewItem[] }[];
   /** The latest slip that was not dismissed. */
@@ -191,9 +191,9 @@ export function coachView(record: CoachRecord, input: ViewInput): CoachView {
     limit: READABLE_LIMIT,
     waitingFromMs: status === 'at-limit' ? record.checkedUntilMs : null,
     unchecked: record.unchecked,
-    patternsOff: record.patternsOff.flatMap((id) => {
+    patternsOff: record.patternsOff.flatMap(({ id, sinceMs }) => {
       const e = labelOf(id);
-      return e ? [{ id, label: e.label }] : [];
+      return e ? [{ id, label: e.label, sinceMs }] : [];
     }),
     consentOff: record.consentOff,
     groups,

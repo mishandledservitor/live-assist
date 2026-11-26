@@ -24,3 +24,8 @@ export function captionsFileName(startedAt: number): string {
 export function downloadZipName(startedAt: number): string {
   return `${meetingBaseName(startedAt)}.zip`;
 }
+
+/** The coach's record of a meeting (023 FR-044): its own file, never inside a transcript download or the zip. */
+export function coachRecordFileName(startedAt: number): string {
+  return `${meetingBaseName(startedAt)} — Coach.txt`;
+}

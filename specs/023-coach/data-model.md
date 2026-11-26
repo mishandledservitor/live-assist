@@ -47,7 +47,7 @@ Import limits, checked by the importer on top of the format's rules (FR-005): fi
 | `counts` | `{ readable, unreadable, failures, dropped, ignored, withdrawn }` | `readable` is what the limit of 360 counts; the last check is not counted |
 | `checkedUntilMs` | number | the end of the latest line an answered request covered |
 | `unchecked` | `{ fromMs: number; why: 'off' or 'no-key' or 'held' or 'declined' or 'failed' or 'interrupted' }` or null | owner: Stop. Set when the record closes without the call being checked to its end. `held`: stopped while waiting for the user's ruling, from the time the hold began. `failed`: the last check failed or ran out of its 20 seconds. `interrupted`: a crash, or a last check the browser cut short |
-| `patternsOff` | `string[]` | owner: the beat. Never-say entries switched off for overrunning (FR-059); `consentOff: boolean` beside it |
+| `patternsOff` | `{ id, sinceMs }[]` | owner: the beat. Never-say entries switched off for overrunning (FR-059), each with the meeting-clock time of the beat that saw it (the record file says `Not checked after 12:30`); `consentOff: boolean` beside it |
 | `usage` | `ChatUsage` | totals |
 | `inFlight` | `{ token: string; since: number }` or null | a beat's result is applied only while its token is still here (research R15); older than 40 s with no live request is a lost request, cleared without a failure |
 | `turns` | `CoachTurn[]` | removed when `status` becomes `ended` |

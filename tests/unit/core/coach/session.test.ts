@@ -296,10 +296,14 @@ describe('consent in the beat', () => {
   it('keeps the entries that were switched off, from the matches', () => {
     const matches = { ...matchesOf(checklist, []), off: ['trial'] };
     const next = prepareBeat(record(), input({ matches })).record;
-    expect(next.patternsOff).toEqual(['trial']);
-    expect(prepareBeat(next, input({ matches: { ...matches, off: ['refund-window'] } })).record.patternsOff).toEqual([
-      'trial',
-      'refund-window',
+    expect(next.patternsOff).toEqual([{ id: 'trial', sinceMs: NOW }]);
+    const later = prepareBeat(
+      next,
+      input({ matches: { ...matches, off: ['trial', 'refund-window'] }, nowMs: NOW + 15_000 }),
+    );
+    expect(later.record.patternsOff).toEqual([
+      { id: 'trial', sinceMs: NOW },
+      { id: 'refund-window', sinceMs: NOW + 15_000 },
     ]);
   });
 });
