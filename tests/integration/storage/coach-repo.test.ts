@@ -2,7 +2,8 @@
 // nothing else; `get` and `listOpen` read it; the offscreen document's store wrapper has no way to write it.
 import { readFileSync } from 'node:fs';
 import { openDB } from 'idb';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beatChange, commandChange } from '@/core/coach/changes';
 import { CoachRepo } from '@/storage/coach-repo';
 import { DB_VERSION, openLiveAssistDb, type LiveAssistDb } from '@/storage/db';
 import { MeetingRepo } from '@/storage/meeting-repo';
@@ -98,11 +99,146 @@ describe('CoachRepo', () => {
     expect(await new CoachRepo(db).listOpen()).toEqual([]);
   });
 
-  it('has no put: the one way to write a record is `update` (T034)', () => {
+  it('has no put: a record is made by `create` and changed by `update`, and by nothing else (T034)', () => {
     const repo = new CoachRepo(db) as unknown as Record<string, unknown>;
     expect(repo.put).toBeUndefined();
     expect(repo.set).toBeUndefined();
     expect(repo.add).toBeUndefined();
+    expect(typeof repo.update).toBe('function');
+    expect(typeof repo.create).toBe('function');
+  });
+});
+
+// 023 T034 (FR-060, SC-012, research R15): the one write path.
+describe('CoachRepo.create', () => {
+  it('writes a new record once its meeting exists, and says so', async () => {
+    await new MeetingRepo(db).createMeeting(storedMeeting({ id: 'm1', endedAt: null, endReason: null }));
+    expect(await new CoachRepo(db).create(storedCoachRecord('m1'))).toBe(true);
+    expect(await db.get('coachRecords', 'm1')).toEqual(storedCoachRecord('m1'));
+  });
+
+  it('writes nothing for a meeting that does not exist', async () => {
+    expect(await new CoachRepo(db).create(storedCoachRecord('ghost'))).toBe(false);
+    expect(await db.count('coachRecords')).toBe(0);
+  });
+
+  it('never replaces a record that is there', async () => {
+    await new MeetingRepo(db).createMeeting(storedMeeting({ id: 'm1', endedAt: null, endReason: null }));
+    const repo = new CoachRepo(db);
+    await repo.create(storedCoachRecord('m1', { checkedUntilMs: 5 }));
+    expect(await repo.create(storedCoachRecord('m1', { checkedUntilMs: 99 }))).toBe(false);
+    expect((await db.get('coachRecords', 'm1'))?.checkedUntilMs).toBe(5);
+  });
+});
+
+describe('CoachRepo.update', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const seed = (over = {}) => db.put('coachRecords', storedCoachRecord('m1', over));
+
+  it('reads the record, applies the change to it as it is, and stores the result', async () => {
+    await seed({ checkedUntilMs: 7 });
+    const next = await new CoachRepo(db).update(
+      'm1',
+      beatChange((r) => ({ checkedUntilMs: r.checkedUntilMs + 5 })),
+    );
+    expect(next?.checkedUntilMs).toBe(12);
+    expect((await db.get('coachRecords', 'm1'))?.checkedUntilMs).toBe(12);
+  });
+
+  it('with no record, resolves undefined and creates nothing', async () => {
+    expect(
+      await new CoachRepo(db).update(
+        'nope',
+        beatChange(() => ({ checkedUntilMs: 1 })),
+      ),
+    ).toBeUndefined();
+    expect(await db.count('coachRecords')).toBe(0);
+  });
+
+  it('a change that returns no change writes nothing', async () => {
+    await seed();
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put');
+    const repo = new CoachRepo(db);
+    expect(
+      await repo.update(
+        'm1',
+        beatChange(() => null),
+      ),
+    ).toEqual(storedCoachRecord('m1'));
+    expect(
+      await repo.update(
+        'm1',
+        commandChange(() => ({ switch: 'on' })),
+      ),
+    ).toEqual(storedCoachRecord('m1'));
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('two updates asked together both survive: neither reads the record before the other has written it', async () => {
+    await seed();
+    const repo = new CoachRepo(db);
+    await Promise.all([
+      repo.update(
+        'm1',
+        commandChange(() => ({ retryAskedAt: 11 })),
+      ),
+      repo.update(
+        'm1',
+        beatChange((r) => ({ counts: { ...r.counts, readable: r.counts.readable + 1 } })),
+      ),
+      repo.update(
+        'm1',
+        commandChange(() => ({ switch: 'off', switchedOffAtMs: 3 })),
+      ),
+      repo.update(
+        'm1',
+        beatChange((r) => ({ counts: { ...r.counts, readable: r.counts.readable + 1 } })),
+      ),
+    ]);
+    expect(await db.get('coachRecords', 'm1')).toMatchObject({
+      retryAskedAt: 11,
+      switch: 'off',
+      switchedOffAtMs: 3,
+      counts: { readable: 2 },
+    });
+  });
+
+  it('two repos over one database, as two workers would be, both survive', async () => {
+    await seed();
+    const other = await openLiveAssistDb(name);
+    const a = new CoachRepo(db);
+    const b = new CoachRepo(other);
+    await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        (i % 2 === 0 ? a : b).update(
+          'm1',
+          beatChange((r) => ({ counts: { ...r.counts, readable: r.counts.readable + 1 } })),
+        ),
+      ),
+    );
+    expect((await db.get('coachRecords', 'm1'))?.counts.readable).toBe(10);
+    other.close();
+  });
+
+  it('a change that throws leaves the record as it was and the error reaches the caller', async () => {
+    await seed({ checkedUntilMs: 4 });
+    await expect(
+      new CoachRepo(db).update(
+        'm1',
+        beatChange(() => {
+          throw new Error('bad change');
+        }),
+      ),
+    ).rejects.toThrow('bad change');
+    expect((await db.get('coachRecords', 'm1'))?.checkedUntilMs).toBe(4);
+  });
+
+  it('a change that asks to write a field its owner does not own is refused and nothing is written', async () => {
+    await seed();
+    const sneaky = beatChange(() => ({ switch: 'off' }) as never);
+    await expect(new CoachRepo(db).update('m1', sneaky)).rejects.toThrow(/switch/);
+    expect((await db.get('coachRecords', 'm1'))?.switch).toBe('on');
   });
 });
 
