@@ -963,3 +963,32 @@ describe('an abandoned last check is not a failed one (FR-061)', () => {
     expect(record.run).toMatchObject({ notReadable: 0, nextTryAtMs: null });
   });
 });
+
+describe('no provider at the moment of sending (a key that vanished after the status read)', () => {
+  const noProvider = (w: World) => ({ ...w.credentials, providerFor: () => Promise.resolve(null) });
+
+  it('a beat clears its request through the normal path, counts nothing, and the next beat is not refused for 40 seconds', async () => {
+    const w = world();
+    seed(w);
+    const session = sessionFor(w, { credentials: noProvider(w) });
+    await session.beat(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(0);
+    expect(stored(w).inFlight).toBeNull();
+    expect(stored(w).counts).toMatchObject({ failures: 0, readable: 0 });
+    expect(stored(w).run).toMatchObject({ notReadable: 0, nextTryAtMs: null });
+    // The key is back: the very next beat asks.
+    await w.advance(15_000);
+    await sessionFor(w).beat(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(1);
+  });
+
+  it('the last check is closed as not checked for want of a key, not as failed', async () => {
+    const w = world();
+    seed(w);
+    ended(w);
+    await sessionFor(w, { credentials: noProvider(w) }).finish(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(0);
+    expect(stored(w)).toMatchObject({ phase: 'ended', unchecked: { why: 'no-key' } });
+    expect(stored(w).counts.failures).toBe(0);
+  });
+});

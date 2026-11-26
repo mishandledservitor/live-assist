@@ -212,7 +212,8 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
       );
       const may = await mayStillSend(meetingId, record, request.token, request.final, nowMs);
       if (entry.controller.signal.aborted) return { kind: 'aborted' };
-      if (!provider) return { kind: 'aborted' };
+      // No provider for a key that the status read found: the key went. Not sent, and said so (never a failure).
+      if (!provider) return { kind: 'not-sent', why: 'no-key' };
       if (!may.ok) return { kind: 'not-sent', why: may.why };
       timer = timers.set(() => {
         if (entry.reason === null) entry.reason = 'timeout';
