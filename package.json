@@ -24,6 +24,7 @@
     "spike:language": "tsx spikes/language.ts",
     "spike:meet-trace": "tsx spikes/meet-trace.ts",
     "eval:ask": "tsx spikes/ask-eval.ts",
+    "eval:coach": "tsx spikes/coach-replay.ts",
     "postinstall": "wxt prepare"
   },
   "dependencies": {

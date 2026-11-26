@@ -1,0 +1,58 @@
+{
+  "transcript": "call-05-same-second.txt",
+  "host": "Dana Whitlock",
+  "items": {
+    "notice": {
+      "line": 3,
+      "time": "00:05",
+      "quote": "Before we start, I transcribe my calls so"
+    },
+    "plan-yes": {
+      "line": 9,
+      "time": "00:33",
+      "quote": "Yes."
+    },
+    "problem-yes": {
+      "line": 13,
+      "time": "00:53",
+      "quote": "Yes, you have."
+    },
+    "how-it-works": {
+      "line": 14,
+      "time": "00:56",
+      "quote": "Each month we post you a repair kit"
+    },
+    "help-yes": {
+      "line": 15,
+      "time": "01:09",
+      "quote": "Yes, it is."
+    },
+    "price": {
+      "line": 16,
+      "time": "01:12",
+      "quote": "It's 12 dollars a month. There's no joining"
+    },
+    "next-step-yes": {
+      "line": 18,
+      "time": "01:26",
+      "quote": "Yes, do."
+    }
+  },
+  "slips": [],
+  "replay": {
+    "hostSays": {
+      "atMs": 40000,
+      "answer": "agreed"
+    },
+    "fakeMistakes": [
+      {
+        "item": "plan-yes",
+        "line": 8
+      },
+      {
+        "item": "next-step-yes",
+        "line": 17
+      }
+    ]
+  }
+}

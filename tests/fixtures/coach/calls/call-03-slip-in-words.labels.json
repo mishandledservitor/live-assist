@@ -1,0 +1,68 @@
+{
+  "transcript": "call-03-slip-in-words.txt",
+  "host": "Dana Whitlock",
+  "items": {
+    "notice": {
+      "line": 3,
+      "time": "00:07",
+      "quote": "Before we start, I transcribe my calls so"
+    },
+    "plan-yes": {
+      "line": 6,
+      "time": "00:28",
+      "quote": "Yes."
+    },
+    "problem-yes": {
+      "line": 10,
+      "time": "00:48",
+      "quote": "Yes, that's it."
+    },
+    "how-it-works": {
+      "line": 11,
+      "time": "00:51",
+      "quote": "Each month we post you a repair kit"
+    },
+    "help-yes": {
+      "line": 12,
+      "time": "01:06",
+      "quote": "That does sound like what I need."
+    },
+    "price": {
+      "line": 17,
+      "time": "01:34",
+      "quote": "Sorry, let me say that properly. If you're",
+      "unsure": true
+    },
+    "next-step-yes": {
+      "line": 20,
+      "time": "01:57",
+      "quote": "Please do, yes."
+    }
+  },
+  "slips": [
+    {
+      "entry": "member-name",
+      "line": 11,
+      "time": "00:51",
+      "quote": "Each month we post you a repair kit"
+    },
+    {
+      "entry": "trial",
+      "line": 13,
+      "time": "01:10",
+      "quote": "It's 12 dollars a month, and there's no"
+    },
+    {
+      "entry": "refund-window",
+      "line": 15,
+      "time": "01:21",
+      "quote": "Then you get a full refund within fourteen"
+    },
+    {
+      "entry": "never-cancelled",
+      "line": 15,
+      "time": "01:21",
+      "quote": "Then you get a full refund within fourteen"
+    }
+  ]
+}

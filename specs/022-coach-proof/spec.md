@@ -125,7 +125,7 @@ The host says the wrong refund window, spoken as words. The checklist's never-sa
 - "No problem" or "no worries" after the consent question: a yes. An answer holding both a yes form and a no form: unclear.
 - A line is split after an item was ticked on it: the tick is re-judged against the pieces.
 - A transcript in the input folder is not in the `[mm:ss] Name: text` form (for example a Google Meet transcript with block times): the harness skips it and says so; it is not replayed.
-- A call has no label file: it is replayed and reported without a comparison.
+- A call's label file names the host and no items: it is replayed and reported without a comparison.
 - The provider fails or is slow on a beat: the harness records the failure, skips to the next beat, and never sends a second request while one is in flight.
 
 ## Requirements *(mandatory)*
@@ -223,6 +223,7 @@ Everything the coach's runtime needs, none of it built here:
 - Yes and no forms in languages other than English; whether a checklist may carry its own.
 - A limit on the size and shape of patterns in an imported checklist (a pattern can be slow by construction).
 - Whether an item may be one that either party can say.
+- Whether a checklist with no consent entry may run Coach at all: today the core treats it as needing no local yes.
 - Rolling Coach out to more than one host, which goes beyond the constitution's v1 scope and is the owner's call (decision 120), and the keys that would need (decision 119).
 - The bar for trusting the coach (SC-008), and whether the feature is planned at all, set from the first real run.
 

@@ -65,18 +65,18 @@
 
 **Independent Test**: tests/unit/spikes/coach-replay.test.ts on tests/fixtures/coach with the fake provider.
 
-- [ ] T021 [P] [US1] Write the invented checklist tests/fixtures/coach/checklist.json and five invented calls with label files in tests/fixtures/coach/calls/ (FR-021): a host's "yes" beside the other party's item and a hand correction after settling; a late label, a wrong name first, a line that stays unidentified and a split; a slip spoken as words; the other party declines; two lines in one second and an unclear answer the host settles
-- [ ] T022 [P] [US1] Write failing tests in tests/unit/spikes/coach-replay.test.ts for the pure parts: the transcript parser (two lines in one second keep their order, a non-matching file is refused), label loading (a quote or time that does not match its line is an error), the path guard (inside the checkout, through a link, a missing folder under it, the main checkout from a worktree file), argument parsing
-- [ ] T023 [US1] Implement those parts in spikes/lib/coach-replay.ts
-- [ ] T024 [P] [US1] Write failing tests in tests/unit/spikes/coach-replay.test.ts for the replay: on each invented call with the fake provider the expected ticks, delays, false ticks and slips; no request before a yes; none on the declined call; a line is never sent before its deadline; never two requests in flight; the same seed gives the same score; a provider failure is recorded and the next beat goes on; the fake's scripted wrong answers are refused by the tick rules
-- [ ] T025 [US1] Implement spikes/lib/coach-fake.ts and the simulation, beat loop and scoring in spikes/lib/coach-replay.ts (research R9, R11)
-- [ ] T026 [US1] Add spikes/coach-replay.ts (the CLI of contracts/replay-harness.md) and the `eval:coach` script in package.json; run it with `--fixtures --dry-run --speed 0` to an output folder outside the repo and with a path inside the repo (refused)
+- [X] T021 [P] [US1] Write the invented checklist tests/fixtures/coach/checklist.json and five invented calls with label files in tests/fixtures/coach/calls/ (FR-021): a host's "yes" beside the other party's item and a hand correction after settling; a late label, a wrong name first, a line that stays unidentified and a split; a slip spoken as words; the other party declines; two lines in one second and an unclear answer the host settles
+- [X] T022 [P] [US1] Write failing tests in tests/unit/spikes/coach-replay.test.ts for the pure parts: the transcript parser (two lines in one second keep their order, a non-matching file is refused), label loading (a quote or time that does not match its line is an error), the path guard (inside the checkout, through a link, a missing folder under it, the main checkout from a worktree file), argument parsing
+- [X] T023 [US1] Implement those parts in spikes/lib/coach-replay.ts
+- [X] T024 [P] [US1] Write failing tests in tests/unit/spikes/coach-replay.test.ts for the replay: on each invented call with the fake provider the expected ticks, delays, false ticks and slips; no request before a yes; none on the declined call; a line is never sent before its deadline; never two requests in flight; the same seed gives the same score; a provider failure is recorded and the next beat goes on; the fake's scripted wrong answers are refused by the tick rules
+- [X] T025 [US1] Implement spikes/lib/coach-fake.ts and the simulation, beat loop and scoring in spikes/lib/coach-replay.ts (research R9, R11)
+- [X] T026 [US1] Add spikes/coach-replay.ts (the CLI of contracts/replay-harness.md) and the `eval:coach` script in package.json; run it with `--fixtures --dry-run --speed 0` to an output folder outside the repo and with a path inside the repo (refused)
 
 ## Phase 7: Polish & Cross-Cutting
 
-- [ ] T027 Add the harness to spikes/README.md (privacy rules, the commands) and to the Commands list in CLAUDE.md
-- [ ] T028 Run `pnpm lint`, `pnpm typecheck` and `pnpm test`; fix what this feature broke
-- [ ] T029 Update ROADMAP.md, CLAUDE.md Current status and this file's ticks
+- [X] T027 Add the harness to spikes/README.md (privacy rules, the commands) and to the Commands list in CLAUDE.md
+- [X] T028 Run `pnpm lint`, `pnpm typecheck` and `pnpm test`; fix what this feature broke. 2026-11-26: lint and typecheck clean; 3,764 passed, 4 skipped, 1 failed (a timing bound in tests/unit/core/export/merged-transcript-speed.test.ts that also fails on unchanged main on this machine under load and passes when run alone)
+- [X] T029 Update ROADMAP.md, CLAUDE.md Current status and this file's ticks
 
 ## Dependencies
 

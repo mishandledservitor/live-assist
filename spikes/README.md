@@ -82,3 +82,22 @@ The OpenAI adapter arrives with 003 Phase 5; until then an OpenAI run reports ev
 - `spikes/ask-eval.ts`, `spikes/lib/ask-eval.ts` — 003 answer evaluation runner and scorer.
 - `src/entrypoints/spike-recorder/` — the dev-only recorder page, built only by `pnpm build:spike`.
 - Tests: `tests/unit/spikes/`, `tests/integration/spikes/` (fixtures only, no network or key).
+
+## Coach replay (feature 022)
+
+`pnpm eval:coach` plays finished transcripts back as live produces them (each line arrives unidentified, gets its name 6 to 10 seconds after it ends, some get the wrong name first or stay unidentified), drives the coach core in `src/core/coach/` on a 15-second beat, and writes a score: per checklist item, ticked or not and how many seconds after the labelled line; ticks for things that did not happen; never-say slips caught. The arguments, the label file and the score file are specified in `specs/022-coach-proof/contracts/replay-harness.md`.
+
+Privacy, above everything:
+
+- A real call, a line from one, the name or any detail of a person on one, and anything derived from one (labels, scores, the model's answers) never goes anywhere in this repo's folder or its worktrees, tracked or not, anonymised or not (design decision 121). A sales call identifies the person with the name removed.
+- `--input`, `--output`, `--checklist` and every transcript a label file points to must be outside the checkout. The harness checks all of them, links followed, before it reads or writes anything, and stops with exit status 2 if one is inside.
+- The chat key lives only in your shell (`export ANTHROPIC_API_KEY=…` or `OPENAI_API_KEY=…`), never in a file. A run without `--dry-run` sends the calls' lines to that provider, once the replayed call reaches a yes to the transcript question.
+- The invented calls in `tests/fixtures/coach/` are the only calls in the repo. Reach them with `--fixtures`.
+
+```sh
+pnpm eval:coach --fixtures --dry-run --speed 0 --output ~/coach-proof-out      # fake provider: no key, no network
+pnpm eval:coach --fixtures --provider anthropic --model claude-haiku-5-5 --speed 0 --output ~/coach-proof-out
+pnpm eval:coach --input <labels folder> --checklist <file> --output <folder> --provider anthropic --model claude-haiku-5-5
+```
+
+`--speed 1` (the default) takes as long as the calls do, so the provider sees the real pacing; `--speed 0` does not wait between beats and gives the same call clock. `--assume-consent` is for calls held before the transcript notice existed: without it such a call sends nothing, which is the rule working. Record a real run in `specs/022-coach-proof/manual-check.md` as pass or fail with the date and nothing about the calls.
