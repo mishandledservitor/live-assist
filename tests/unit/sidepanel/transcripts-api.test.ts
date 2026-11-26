@@ -5,7 +5,13 @@ import type { StoredCaptionTurn } from '@/core/captions/model';
 import { summariseMeeting } from '@/core/history/meeting-summary';
 import type { Meeting, MeetingSummary, TranscriptSegment } from '@/core/transcript/model';
 import { createTranscriptsApi } from '@/entrypoints/sidepanel/transcripts-api';
-import { meetingWithCaptions, storedCaptionTurn, storedMeeting, storedSegment } from '../../support/stored-meetings';
+import {
+  meetingWithCaptions,
+  storedCaptionTurn,
+  storedCoachRecord,
+  storedMeeting,
+  storedSegment,
+} from '../../support/stored-meetings';
 
 function setup() {
   const a = storedMeeting({ id: 'a' });
@@ -85,5 +91,30 @@ describe('createTranscriptsApi', () => {
     expect(repo.deleteMeeting.mock.calls).toEqual([['b']]);
     repo.deleteMeeting.mockRejectedValueOnce(new Error('blocked'));
     await expect(api.remove('a')).rejects.toThrow('blocked');
+  });
+});
+
+// 023 T027 (FR-044): the Transcripts screen reads a meeting's coach record to offer its download.
+describe('createTranscriptsApi: coachRecord', () => {
+  const record = storedCoachRecord('a', { phase: 'ended' });
+
+  it('reads the record from the coach store, and null for a meeting without one', async () => {
+    const get = vi.fn((id: string) => Promise.resolve(id === 'a' ? record : undefined));
+    const api = createTranscriptsApi({
+      repo: () => Promise.resolve(setup().repo),
+      coachRepo: () => Promise.resolve({ get }),
+    });
+    expect(await api.coachRecord('a')).toEqual(record);
+    expect(await api.coachRecord('zz')).toBeNull();
+  });
+
+  it('is null with no coach store, and rejects when the store cannot be read', async () => {
+    const bare = createTranscriptsApi({ repo: () => Promise.resolve(setup().repo) });
+    expect(await bare.coachRecord('a')).toBeNull();
+    const broken = createTranscriptsApi({
+      repo: () => Promise.resolve(setup().repo),
+      coachRepo: () => Promise.reject(new Error('cannot open')),
+    });
+    await expect(broken.coachRecord('a')).rejects.toThrow('cannot open');
   });
 });

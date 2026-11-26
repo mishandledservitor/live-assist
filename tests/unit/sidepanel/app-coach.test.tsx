@@ -1,16 +1,25 @@
 // 023 T024 (FR-028; contracts/coach-ui.md "Surfaces"): the strip sits between the status line and the transcript for a
 // meeting with a coach record, and nowhere else; with no view the panel renders exactly as without Coach.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoachView } from '@/core/coach/view';
 import { initialStatus, reduceStatus } from '@/core/status/status';
 import type { Meeting, TranscriptSegment } from '@/core/transcript/model';
 import { App } from '@/entrypoints/sidepanel/App';
-import { storedMeeting, storedSegment } from '../../support/stored-meetings';
+import { saveBlob } from '@/entrypoints/sidepanel/save-file';
+import { storedCoachRecord, storedMeeting, storedSegment } from '../../support/stored-meetings';
 import { coachViewFixture, fakeCoachApi } from './fake-coach-api';
 import { fakeMeetingApi } from './fake-meeting-api';
 import { fakeSettingsApi } from './fake-settings-api';
+import { fakeTranscriptsApi } from './fake-transcripts-api';
 
+vi.mock('@/entrypoints/sidepanel/save-file', async (original) => ({
+  ...(await original<typeof import('@/entrypoints/sidepanel/save-file')>()),
+  saveBlob: vi.fn(),
+}));
+const saved = vi.mocked(saveBlob);
+
+beforeEach(() => saved.mockClear());
 afterEach(cleanup);
 
 const ready = () => fakeSettingsApi({ userName: 'Alex', firstRunComplete: true }, 'a1b2').api;
@@ -212,5 +221,32 @@ describe('App: no coach, no change (FR-028, with Coach off the panel renders as 
     await screen.findByRole('button', { name: 'Download transcript' });
     expect(api.view).not.toHaveBeenCalled();
     expect(screen.queryByRole('region', { name: 'Coach' })).toBeNull();
+  });
+});
+
+describe('App: after Stop (T027)', () => {
+  it('a closed record has Download coach record in the strip, which saves the coach file and nothing of the transcript', async () => {
+    const meeting = storedMeeting();
+    const record = storedCoachRecord('m1', { phase: 'ended' });
+    const { api } = fakeCoachApi({ views: { m1: coachViewFixture({ status: 'ended' }) } });
+    const transcripts = fakeTranscriptsApi([{ meeting, segments: lines(), coach: record }]);
+    const meetings = fakeMeetingApi({ meeting, segments: lines() });
+    render(<App api={ready()} meetings={meetings.api} coach={api} transcripts={transcripts.api} />);
+    const strip = await screen.findByRole('region', { name: 'Coach' });
+    fireEvent.click(await within(strip).findByRole('button', { name: 'Download coach record' }));
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+    expect(saved.mock.calls[0]![0]).toBe('Meeting — 07-10-2026 at 14h30 — Coach.txt');
+    expect(saved.mock.calls[0]![1] as string).not.toContain('First line.');
+  });
+
+  it('while the last check runs there is no download, and a running meeting has none', async () => {
+    const meeting = storedMeeting();
+    const { api } = fakeCoachApi({ views: { m1: coachViewFixture({ status: 'closing' }) } });
+    const transcripts = fakeTranscriptsApi([{ meeting, segments: lines(), coach: storedCoachRecord('m1') }]);
+    const meetings = fakeMeetingApi({ meeting, segments: lines() });
+    render(<App api={ready()} meetings={meetings.api} coach={api} transcripts={transcripts.api} />);
+    const strip = await screen.findByRole('region', { name: 'Coach' });
+    expect(strip.textContent).toContain('Checking the last lines.');
+    expect(within(strip).queryByRole('button', { name: 'Download coach record' })).toBeNull();
   });
 });

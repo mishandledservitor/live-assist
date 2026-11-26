@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ChatRepo } from '../../storage/chat-repo';
 import { ContextRepo } from '../../storage/context-repo';
+import { CoachRepo } from '../../storage/coach-repo';
 import { openLiveAssistDb } from '../../storage/db';
 import { MainViewStore } from '../../storage/main-view-store';
 import { MeetingRepo } from '../../storage/meeting-repo';
@@ -102,7 +103,12 @@ const notes = createNotesApi({
 });
 
 // 012: the Transcripts screen reads and deletes stored meetings through the same repository.
-const transcripts = createTranscriptsApi({ repo: meetingRepo });
+let coachRepo: Promise<CoachRepo> | null = null;
+const transcripts = createTranscriptsApi({
+  repo: meetingRepo,
+  // 023: the coach record's download is read from its own store; the panel never writes it.
+  coachRepo: () => (coachRepo ??= openLiveAssistDb().then((db) => new CoachRepo(db))),
+});
 
 // 023: Coach's commands; a running meeting's go over the live port, so every open panel sees the reply.
 const coach = createCoachApi({

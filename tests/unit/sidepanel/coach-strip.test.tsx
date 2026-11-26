@@ -512,3 +512,125 @@ describe('CoachStrip: the order of the rows and the focus', () => {
     expect(document.activeElement).toBe(within(region()).getByRole('button', { name: 'Try again' }));
   });
 });
+
+// 023 T027 (FR-040, FR-041, FR-042, FR-043; contracts/coach-ui.md A1 to A5): the strip after Stop.
+describe('CoachStrip: after Stop (A1 to A5)', () => {
+  const finalOf = (over: Partial<NonNullable<CoachView['final']>> = {}): NonNullable<CoachView['final']> => ({
+    at: 600_000,
+    lastCheck: true,
+    items: [],
+    slips: [],
+    doubts: [],
+    signals: { hostShare: null, questionsBunched: false },
+    ...over,
+  });
+  const ended = (over: Partial<CoachView> = {}) => coachViewFixture({ status: 'ended', final: finalOf(), ...over });
+
+  it('A5: while the last check runs it says so, and the first row has no tick box and no count', () => {
+    strip(coachViewFixture({ status: 'closing' }));
+    expect(region().textContent).toContain('Checking the last lines.');
+    expect(within(region()).queryByRole('checkbox')).toBeNull();
+    expect(region().textContent).not.toMatch(/\d+ of \d+/);
+  });
+
+  it('after the check there is no tick box, no count and no A5 line', () => {
+    strip(ended());
+    expect(within(region()).queryByRole('checkbox')).toBeNull();
+    expect(region().textContent).not.toMatch(/\d+ of \d+/);
+    expect(region().textContent).not.toContain('Checking the last lines.');
+  });
+
+  it('the points read done with their time, not done, or not checked; an overdue one keeps the word', () => {
+    strip(
+      ended({
+        groups: [
+          {
+            name: null,
+            items: [
+              item('a', { label: 'Alpha', state: 'done', atMs: 90_000, lineId: 'm1:mixed:2', overdueMinute: 2 }),
+              item('b', { label: 'Beta', state: 'not-done', overdueMinute: 10 }),
+              item('c', { label: 'Gamma', state: 'not-checked' }),
+              item('d', { label: 'Delta', state: 'done', atMs: 12_000, lineId: 'm1:mixed:1' }),
+            ],
+          },
+        ],
+      }),
+    );
+    expect(within(rowFor('Alpha') as HTMLElement).getByRole('link', { name: 'done at 01:30' })).toBeTruthy();
+    expect(rowFor('Alpha').textContent).toContain('overdue');
+    expect(rowFor('Beta').textContent).toContain('not done');
+    expect(rowFor('Beta').textContent).toContain('overdue');
+    expect(rowFor('Gamma').textContent).toContain('not checked');
+    expect(rowFor('Gamma').textContent).not.toContain('overdue');
+    expect(rowFor('Delta').textContent).not.toContain('overdue');
+    expect(region().textContent).not.toContain('next');
+  });
+
+  it('A1: the share of words, as a whole percent, only when the record has one', () => {
+    strip(ended({ final: finalOf({ signals: { hostShare: 67, questionsBunched: false } }) }));
+    expect(region().textContent).toContain('On the lines with a known speaker, you spoke about 67% of the words.');
+    cleanup();
+    strip(ended());
+    expect(region().textContent).not.toContain('you spoke about');
+  });
+
+  it('A2: the questions line, only when the record has it', () => {
+    strip(ended({ final: finalOf({ signals: { hostShare: null, questionsBunched: true } }) }));
+    expect(region().textContent).toContain('Most of your questions came in the first third of the call.');
+    cleanup();
+    strip(ended());
+    expect(region().textContent).not.toContain('first third');
+  });
+
+  it('shows neither observation while the meeting runs', () => {
+    strip(coachViewFixture({ final: finalOf({ signals: { hostShare: 80, questionsBunched: true } }) }));
+    expect(region().textContent).not.toContain('you spoke about');
+    expect(region().textContent).not.toContain('first third');
+  });
+
+  const why: [NonNullable<CoachView['unchecked']>['why'], string][] = [
+    ['off', 'Nothing after 12:05 was checked: Coach was off.'],
+    ['no-key', 'Nothing after 12:05 was checked: there was no OpenAI key.'],
+    ['held', 'Nothing after 12:05 was checked: Coach was waiting for your answer.'],
+    ['declined', 'Nothing after 12:05 was checked: they declined.'],
+    ['failed', 'Nothing after 12:05 was checked: OpenAI did not answer in time.'],
+    ['interrupted', 'Nothing after 12:05 was checked: the last check was interrupted.'],
+  ];
+  it.each(why)('A3 (%s): from what time nothing was checked and why', (reason, line) => {
+    strip(ended({ unchecked: { fromMs: 725_000, why: reason } }));
+    expect(region().textContent).toContain(line);
+  });
+
+  it('A3 names Anthropic for a Claude meeting', () => {
+    strip(ended({ provider: 'anthropic', unchecked: { fromMs: 725_000, why: 'failed' } }));
+    expect(region().textContent).toContain('Nothing after 12:05 was checked: Anthropic did not answer in time.');
+  });
+
+  it('no A3 line when the call was checked to its end', () => {
+    strip(ended());
+    expect(region().textContent).not.toContain('was checked');
+  });
+
+  it('Dealt with and Dismiss still work, the open doubts are listed, and nothing else offers a change', () => {
+    const { onDoubt, onDismissSlip } = strip(
+      ended({
+        slip: { entry: 'e', label: 'Slip label', correct: null, lineId: 'm1:mixed:1', atMs: 1000 },
+        slipCount: 1,
+        doubts: [{ key: 'k1', text: 'A doubt', lineId: 'm1:mixed:1', atMs: 2000, dealtWith: false }],
+        doubtsListed: true,
+      }),
+    );
+    fireEvent.click(within(region()).getByRole('button', { name: 'Dealt with' }));
+    fireEvent.click(within(region()).getByRole('button', { name: 'Dismiss' }));
+    expect(onDoubt).toHaveBeenCalledExactlyOnceWith('k1', true);
+    expect(onDismissSlip).toHaveBeenCalledTimes(1);
+    expect(within(region()).queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(within(region()).queryByRole('button', { name: 'They agreed' })).toBeNull();
+    expect(region().textContent).not.toContain("can't tell who is speaking");
+  });
+
+  it('A4: the download goes in the strip where the footer is given', () => {
+    strip(ended(), { footer: <button type="button">Download coach record</button> });
+    expect(within(region()).getByRole('button', { name: 'Download coach record' })).toBeTruthy();
+  });
+});

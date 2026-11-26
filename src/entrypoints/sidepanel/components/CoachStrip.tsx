@@ -2,10 +2,10 @@
 // for a meeting with a coach record. Row 1: the Coach tick box, the count against the limit and the help text; then every
 // point under its group, each state given as a mark and in words. A native control everywhere, no key taken over, no focus
 // moved by an update, nothing announced (`aria-live="off"`).
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { formatOffset } from '../../../core/transcript/model';
 import type { CoachView, ViewItem } from '../../../core/coach/view';
-import { pauseLine } from '../coach-lines';
+import { pauseLine, providerName } from '../coach-lines';
 import './coach.css';
 
 export interface CoachStripProps {
@@ -22,6 +22,8 @@ export interface CoachStripProps {
   onDoubt: (key: string, dealtWith: boolean) => void;
   /** `Try again` on a pause line. */
   onRetry: () => void;
+  /** A4: the download of the coach record, offered after Stop. */
+  footer?: ReactNode;
 }
 
 /** T3. */
@@ -67,13 +69,19 @@ function State({ item, onJump }: { item: ViewItem; onJump: (lineId: string) => v
   return <span className="coach-state">{SHOWN[item.state]}</span>;
 }
 
-function Item({ item, onJump }: { item: ViewItem; onJump: (lineId: string) => void }) {
+function Item({ item, finished, onJump }: { item: ViewItem; finished: boolean; onJump: (lineId: string) => void }) {
   return (
     <li className={`coach-item coach-${item.state}${item.next ? ' coach-is-next' : ''}`}>
       <span className="coach-mark" aria-hidden="true">
         {MARKS[item.state]}
       </span>
       <span className="coach-label">{item.label}</span> <State item={item} onJump={onJump} />
+      {finished && item.overdueMinute !== null && item.state !== 'overdue' && (
+        <>
+          {' '}
+          <span className="coach-state coach-was-overdue">overdue</span>
+        </>
+      )}
       {item.next && (
         <>
           {' '}
@@ -100,9 +108,36 @@ function TimeLink({ ms, lineId, onJump }: { ms: number; lineId: string; onJump: 
   );
 }
 
-export function CoachStrip({ view, onSet, onJump, onDismissSlip, onRuling, onDoubt, onRetry }: CoachStripProps) {
+/** A3: why the call was not checked to its end. */
+function uncheckedLine(view: CoachView): string | null {
+  const { unchecked } = view;
+  if (unchecked === null) return null;
+  const provider = providerName(view.provider);
+  const why = {
+    off: 'Coach was off',
+    'no-key': `there was no ${provider} key`,
+    held: 'Coach was waiting for your answer',
+    declined: 'they declined',
+    failed: `${provider} did not answer in time`,
+    interrupted: 'the last check was interrupted',
+  }[unchecked.why];
+  return `Nothing after ${formatOffset(unchecked.fromMs)} was checked: ${why}.`;
+}
+
+export function CoachStrip({
+  view,
+  onSet,
+  onJump,
+  onDismissSlip,
+  onRuling,
+  onDoubt,
+  onRetry,
+  footer,
+}: CoachStripProps) {
   const [doubtsOpen, setDoubtsOpen] = useState(false);
   const declined = view.status === 'declined';
+  // After Stop (FR-040, FR-041): the points are final and only doubts and the slip warning can still be changed.
+  const finished = view.status === 'closing' || view.status === 'ended';
   const on = view.status !== 'off' && !declined;
   const pause = pauseLine(view);
   const openDoubts = view.doubts.filter((d) => !d.dealtWith);
@@ -111,16 +146,21 @@ export function CoachStrip({ view, onSet, onJump, onDismissSlip, onRuling, onDou
   return (
     <section aria-label="Coach" aria-live="off" className="coach-strip">
       <div className="coach-row">
-        <label className="coach-switch">
-          <input type="checkbox" checked={on} disabled={declined} onChange={() => !declined && onSet(!on)} /> Coach
-        </label>
-        <span className="coach-count">
-          {view.answered} of {view.limit}
-        </span>
+        {!finished && (
+          <>
+            <label className="coach-switch">
+              <input type="checkbox" checked={on} disabled={declined} onChange={() => !declined && onSet(!on)} /> Coach
+            </label>
+            <span className="coach-count">
+              {view.answered} of {view.limit}
+            </span>
+          </>
+        )}
         <button type="button" className="coach-help" aria-label={HELP} title={HELP}>
           ?
         </button>
       </div>
+      {view.status === 'closing' && <p className="coach-note">Checking the last lines.</p>}
       {slip && (
         <div role="alert" className="coach-slip">
           <span>
@@ -149,7 +189,7 @@ export function CoachStrip({ view, onSet, onJump, onDismissSlip, onRuling, onDou
       {declined && (
         <p className="coach-note">They declined. Coach is off for this call. Press Stop to turn the transcript off.</p>
       )}
-      {!view.namesWorking && (
+      {!finished && !view.namesWorking && (
         <p className="coach-note">Coach can&apos;t tell who is speaking until speaker names work.</p>
       )}
       {pause && (
@@ -179,11 +219,20 @@ export function CoachStrip({ view, onSet, onJump, onDismissSlip, onRuling, onDou
           {group.name !== null && <h4 className="coach-group-name">{group.name}</h4>}
           <ul className="coach-items">
             {group.items.map((item) => (
-              <Item key={item.id} item={item} onJump={onJump} />
+              <Item key={item.id} item={item} finished={finished} onJump={onJump} />
             ))}
           </ul>
         </div>
       ))}
+      {uncheckedLine(view) !== null && <p className="coach-note">{uncheckedLine(view)}</p>}
+      {view.status === 'ended' && view.final !== null && view.final.signals.hostShare !== null && (
+        <p className="coach-note">
+          On the lines with a known speaker, you spoke about {view.final.signals.hostShare}% of the words.
+        </p>
+      )}
+      {view.status === 'ended' && view.final?.signals.questionsBunched === true && (
+        <p className="coach-note">Most of your questions came in the first third of the call.</p>
+      )}
       <div className="coach-doubts">
         <button
           type="button"
@@ -218,6 +267,7 @@ export function CoachStrip({ view, onSet, onJump, onDismissSlip, onRuling, onDou
           )}
         </p>
       )}
+      {footer}
     </section>
   );
 }

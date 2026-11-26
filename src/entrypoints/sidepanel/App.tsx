@@ -15,6 +15,7 @@ import { CoachStrip } from './components/CoachStrip';
 import { CloseTranscript } from './components/CloseTranscript';
 import { CreditsBadge } from './components/CreditsBadge';
 import { CAPTIONS_PROMPT, DeleteTranscript } from './components/DeleteTranscript';
+import { DownloadCoachRecord } from './components/DownloadCoachRecord';
 import { DownloadTranscript } from './components/DownloadTranscript';
 import { NotesControl } from './components/NotesControl';
 import { Settings } from './components/Settings';
@@ -57,6 +58,7 @@ function MainView({
   chat,
   notes,
   coach,
+  transcripts,
 }: {
   meetings: MeetingApi & LiveApi;
   live: ReturnType<typeof useLive>;
@@ -81,6 +83,8 @@ function MainView({
   notes?: NotesApi | undefined;
   /** 023: Coach; absent, or with no coach view, the main view is as before. */
   coach?: CoachApi | undefined;
+  /** 023: reads the coach record for its download after Stop. */
+  transcripts?: TranscriptsApi | undefined;
 }) {
   const transcriptRef = useRef<TranscriptHandle>(null);
   const coachState = useCoach(coach, live);
@@ -168,6 +172,11 @@ function MainView({
           onRuling={(answer) => void coachState.ruling(answer)}
           onDoubt={(key, dealtWith) => void coachState.doubt(key, dealtWith)}
           onRetry={() => void coachState.retry()}
+          footer={
+            coachState.view.status === 'ended' && transcripts && meeting !== null ? (
+              <DownloadCoachRecord meeting={meeting} available load={() => transcripts.coachRecord(meeting.id)} />
+            ) : undefined
+          }
         />
       )}
       {meetingId === null ? (
@@ -342,6 +351,7 @@ function Panel({
         chat={chat}
         notes={notes}
         coach={coach}
+        transcripts={transcripts}
       />
       <SettingsScreen hidden={screen !== 'settings'} onBack={backToMain} headingRef={settingsHeadingRef}>
         <Settings
