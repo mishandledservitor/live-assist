@@ -6,8 +6,8 @@
 Coach record
 Meeting — 26-11-2026 at 14h05
 Checklist: Kite club sales call
-Confirmed before Start at 14:05: the other party was asked and agreed.
-Checked by OpenAI (gpt-6.1-sol), 38 requests.
+The host confirmed before Start, at 14:05, that they asked and the other party agreed.
+Checked by OpenAI (gpt-6.1-sol), 38 requests, to the end of the call.
 
 Opening
   [done before Start] Transcript notice
@@ -27,7 +27,7 @@ Doubts (the coach's wording, not a quote)
   [09:48] Wants to ask a partner first
 
 After the call
-  You spoke for about 68% of the call.
+  On the lines with a known speaker, you spoke about 68% of the words.
 ```
 
 Rules:
@@ -36,6 +36,8 @@ Rules:
 - A group heading is the checklist's group name; points without a group come first under no heading.
 - Sections with nothing in them are left out, except that every point of the checklist is always listed.
 - The doubts are the model's words; the section heading says so. No other line of the file is written by a model. No line of the transcript is copied into the file.
-- A record closed without the last check ends with `The call ended before the last lines were checked.`
+- The fourth line reports the user's confirmation as theirs; the file never states as a fact that the other party agreed.
+- When the call was not checked to its end, the fifth line ends `nothing after 59:10 was checked: the request limit was reached.` (or the other reasons of contracts/coach-ui.md A3) in place of `to the end of the call`, and every point still open reads `[not checked]`. `[not done]` appears only in a file whose fifth line says the call was checked to its end.
+- A never-say entry switched off during the call is listed under `Never-say slips` as `Not checked after 12:30: Refund window.`
 - No key, no notes text and no request or answer text is in the file.
 - The example above is invented.

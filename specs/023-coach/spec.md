@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-26
 
-**Status**: Draft (decisions 122-129)
+**Status**: Draft (decisions 122-129); red-teamed once, 2026-11-26, see the last section. Three points are open for the owner ("Open, for the owner")
 
 **Input**: Owner, 2026-11-26, relayed, after reading the two proof runs of 022: "Yes, build it with the two fixes". Before that, the same day, on the model: "Cool, switch to sol". This feature builds the product around the core that 022 proved: the switch, the screen, the stored record and the calls to the provider. It reuses `src/core/coach/` as proven and changes it only where this spec says so.
 
@@ -27,6 +27,8 @@ Figures only; the calls, their labels and the score files stay outside this repo
 
 On Sol the median time from a line being said to its tick was about 33 seconds. A 15-minute call took about 38 requests and 180,000 input tokens, 95% of them read from the provider's cache, which is about $0.05 a call at the provider's published prices of 2026-11-26. The owner ruled that Coach's default model is `gpt-6.1-sol` (decision 122); Ask keeps its own default.
 
+Where the figures come from: both columns of the table are from the second run (2026-11-26, the two models run a few minutes apart), both on the instruction of commit `a322e66` and with firm labels only. The commit that made Sol the default (`0626385`) changed no word of the instruction, so the instruction in this branch is the one the table measured. The owner's ruling on the model came before the second run, from the first run's cost table.
+
 The two fixes the owner approved the build with, both in scope here:
 
 1. **A checklist item can say what does not count.** The three unexpected ticks on one item came from a description that left its edges open. The format and the instruction let a description say what does not count, and the coach applies it (FR-021).
@@ -39,8 +41,24 @@ The two fixes the owner approved the build with, both in scope here:
 - Q: Which model does Coach use by default? → A: "Cool, switch to sol" (decision 122). `gpt-6.1-sol` on OpenAI; Ask keeps `gpt-6-luna`.
 - Q: Is the coach built? → A: "Yes, build it with the two fixes" (decision 123).
 - Q: When is the other party asked about the transcript? → A: "Yes, we should ask first." (decision 126). The transcript is turned on only after they agree, so the question is asked before Start and the coach cannot hear it; Start is refused until the user confirms that they asked and the other party agreed.
-- Q: What does the coach show and what does it leave out? → A (the research the owner accepted, decision 127): ticks grouped by the checklist's groups; doubts and objections the other party raises are logged and those still open are shown near the end; the coach interrupts live only for a never-say slip; it does not count yeses, show a running talk ratio or prompt a close; after the call it may show two light signals (the user's share of the talking above about 60%, and questions bunched at the start).
-- Earlier rulings that bind this feature unchanged: the transcript may be sent in the background while Coach is on (114), so may the notes (115), Coach has its own switch and key entry (116), the other party is told (117), Google Meet only (118), real calls never enter this repo (121).
+- Earlier rulings, each with the owner's own words in the decisions file, that bind this feature unchanged: the transcript may be sent in the background while Coach is on (114), so may the notes (115), the other party is told (117), Google Meet only (118), real calls never enter this repo (121).
+
+### The plan's readings, awaiting the owner
+
+No quote from the owner covers these. They are how this spec reads what he approved, and each stands only until he says otherwise.
+
+- Coach has its own switch and its own provider and key entry in Settings (decision 116, from the design's correction 3).
+- A description says what does not count in its own words, with no new field (decision 124).
+- The shape of the due point: `dueBy`, `closingMinute`, format version 2 (decision 125).
+- What the coach shows and leaves out (decision 127): ticks grouped by the checklist's groups; doubts and objections the other party raises are logged and those still open are shown near the end; the coach interrupts live only for a never-say slip; it does not count yeses, show a running talk ratio or prompt a close; after the call it may show two light signals. This follows research relayed as accepted by the owner on 2026-11-26; this repo holds no words of his on it.
+
+### Open, for the owner
+
+Three of the readings change a standing rule of this repo. They are marked OPEN: the tasks that depend on them (T021, T023) do not start until he has answered (T036).
+
+1. **OPEN: may Coach use a different provider from Ask at the same time?** Constitution I allows transcript text to go to "the user's selected chat model provider", one provider. With Coach on OpenAI and Ask on Anthropic, one meeting's transcript goes to both. The spec assumes yes. If no, Coach uses Ask's provider and its group shows no provider choice.
+2. **OPEN: may 017 FR-003 and FR-004 and 003 FR-016 be amended so Coach works with Ask off?** They are amended on this branch (decision 128). If no, Coach needs Ask on, and the three amendments are reverted.
+3. **OPEN: is the consent reminder forced on while Coach is ticked, whatever the user's setting?** Constitution I lets the user turn the reminder off; 001 FR-007 is amended on this branch (decision 126 covers asking first, not this). If no, the confirmation needs another place before Start.
 
 ### Session 2026-11-26 (decided without the owner; each can be overruled, and each is listed in decision 129)
 
@@ -48,11 +66,12 @@ The two fixes the owner approved the build with, both in scope here:
 - Q: Can Coach be turned off during a meeting? → A: yes, with the tick box in the strip; nothing more is sent from then on. It can be turned on again in the same meeting unless the other party declined.
 - Q: Does Coach have its own key? → A: its own entry in Settings with its own provider choice and that provider's key field. A key is still stored once per provider, so Coach and Ask share the key when they use the same provider.
 - Q: Can the user choose Coach's model? → A: No. Coach uses its default for the chosen provider (decision 122 on OpenAI, the chat default on Anthropic). Only Sol has been measured.
-- Q: What is the cap? → A: 150 requests per meeting, answered or failed.
+- Q: What is the limit on requests? → A: 300 answered requests per meeting, which covers a 90-minute call at the measured rate with room to spare. Failed and abandoned requests do not use it up; the last check at Stop is outside it.
 - Q: When is a doubt no longer open? → A: when the user marks it dealt with. The coach does not judge whether a doubt was answered: that would change the proven instruction.
 - Q: What is "near the end"? → A: from the checklist's `closingMinute` on, when the file gives one; a checklist without it shows the open doubts as a count the user can open at any time.
 - Q: What does a point due "by the end" do during the call? → A: it is never overdue while the call runs. From `closingMinute` it is marked still to do, and after Stop it is recorded as not done if still open.
-- Q: Are the last lines of the call checked? → A: yes, once, when the meeting stops: the lines that had not yet settled are sent in one last request. After that nothing is sent for that meeting.
+- Q: Are the last lines of the call checked? → A: yes, when the meeting stops: every line not yet checked is sent in a last check, whatever the limit says. After that nothing is sent for that meeting.
+- Q: Where are the checklist's patterns run? → A: never in the service worker and never on the audio-capturing document's own thread: in a separate worker that is stopped when a pattern takes too long.
 - Q: What happens to an answer that cannot be read? → A: it is treated as no answer: its lines go again at the next beat. 022's harness kept such a turn; this changes it (FR-048).
 - Q: How long may one request take? → A: 30 seconds, then it is abandoned and counted as failed.
 
@@ -79,7 +98,7 @@ The user is about to run a call on Google Meet. They tick `Coach this call`, pre
 
 ### User Story 2 - Nothing is sent before they agree, and the user can see and stop what is sent (Priority: P1)
 
-The user asks the other party before pressing Start. Start with Coach ticked always shows the reminder, says what will be sent to which provider, and will not start until the user ticks one line confirming that they asked and the other party agreed. While the call runs, the status line says Coach is on and which provider receives the lines, the strip shows how many requests have been made out of the cap, and one tick box turns it off.
+The user asks the other party before pressing Start. Start with Coach ticked always shows the reminder, says what will be sent to which provider, and will not start until the user ticks one line confirming that they asked and the other party agreed. While the call runs, the status line says Coach is on and which provider receives the lines, the strip shows how many requests have been answered out of the limit, and one tick box turns it off.
 
 **Why this priority**: it is the condition the owner's rulings on background sending rest on (114, 115, 126).
 
@@ -90,7 +109,7 @@ The user asks the other party before pressing Start. Start with Coach ticked alw
 1. **Given** `Coach this call` is ticked and the consent reminder is turned off in Settings, **When** the user presses Start, **Then** the reminder is shown anyway, naming the provider that will receive the transcript and the notes during the call.
 2. **Given** the reminder is shown with Coach ticked, **When** the confirmation line is not ticked, **Then** its Start button is disabled; Cancel starts nothing and sends nothing.
 3. **Given** the confirmation is ticked and the meeting starts, **When** the record is read, **Then** it holds the time of the confirmation, and the transcript-notice point rests on it.
-4. **Given** a running meeting with Coach on, **When** the user looks at the status line and the strip, **Then** they show that Coach is on, the provider's name and `n of 150`.
+4. **Given** a running meeting with Coach on, **When** the user looks at the status line and the strip, **Then** they show that Coach is on, the provider's name and `n of 300`.
 5. **Given** a running meeting with Coach on, **When** the user unticks `Coach` in the strip, **Then** a request in flight is abandoned and its answer discarded, no further request is made, and the status line says Coach is off.
 6. **Given** the active tab is not a Google Meet call, **When** the user looks at `Coach this call`, **Then** it is disabled with one line saying Coach works on Google Meet calls only, and a start command with Coach for a tab that is not a Meet call is refused by the service worker.
 7. **Given** the user asks the transcript question again during the call and a named other party answers with a plain no, **When** the next beat runs, **Then** Coach is off for the rest of the meeting, cannot be turned on again, and the strip shows one line telling the user to press Stop.
@@ -166,8 +185,8 @@ After Stop the strip shows what was done and when, what was not, the slips, the 
 **Acceptance Scenarios**:
 
 1. **Given** a meeting with Coach stops, **When** the last lines have been checked, **Then** the strip shows each point as done with its time or not done, and points that went overdue say so.
-2. **Given** the user's words were more than 60% of the words on identified lines, and at least 80% of the call's words are on identified lines, **When** the final state is shown, **Then** one line says the user's share as a whole percentage; otherwise it is not shown. It is never shown while the meeting runs.
-3. **Given** the user asked at least six questions and more than half of them fell in the first third of the conversation, **When** the final state is shown, **Then** one line says so; otherwise it is not shown.
+2. **Given** the user's words were more than 60% of the words on identified lines, and at least 80% of the call's words are on identified lines, **When** the final state is shown, **Then** one line says the user's share of the words on lines with a known speaker, as a whole percentage, and says that it counts those lines only; otherwise it is not shown. It is never shown while the meeting runs.
+3. **Given** the user asked at least six questions and more than half of them start in the first third of the time between the first and the last line of a named other party, **When** the final state is shown, **Then** one line says so; otherwise it is not shown.
 4. **Given** a stopped meeting with a coach record, **When** the user presses `Download coach record` in the strip or on that meeting's view in Transcripts, **Then** one text file is saved holding the checklist's name, the meeting's date, the confirmation time, every point with its state and time, the slips, the doubts and the observations.
 5. **Given** any download of the transcript (007, 013, 016), **When** the file is built, **Then** it holds nothing from the coach.
 6. **Given** a meeting with a coach record, **When** the user deletes the meeting, **Then** the record is deleted in the same step and cannot be read afterwards.
@@ -189,7 +208,7 @@ In Settings the user turns Coach on, chooses the provider, enters its key if it 
 3. **Given** a file that `parseChecklist` refuses, **When** it is imported, **Then** every problem is listed, nothing is stored and an earlier checklist stays.
 4. **Given** a valid file, **When** it is imported, **Then** the group shows its name, the number of points and the date, and `Coach this call` is offered on the main view.
 5. **Given** Ask is off and Coach is set up, **When** the user ticks `Coach this call`, **Then** the notes control is shown, a meeting with Coach sends its requests, and no element of Ask appears.
-6. **Given** Coach is turned off in Settings while a meeting with Coach runs, **When** the next beat comes, **Then** Coach is off for that meeting as if unticked in the strip.
+6. **Given** Coach is turned off in Settings while a meeting with Coach runs, **When** the setting is saved, **Then** Coach is off for that meeting at once, as if unticked in the strip: a request in flight is abandoned and none follows.
 
 ---
 
@@ -203,12 +222,15 @@ The provider is down, slow, refuses the key or answers with something unreadable
 
 **Acceptance Scenarios**:
 
-1. **Given** a request fails with a passing error (network, rate limit, overload, unavailable, unknown) or takes more than 30 seconds, **When** the beat ends, **Then** the strip and the status line show Coach paused with the reason, the lines of that request go again at the next beat, and transcription shows no change.
+1. **Given** a request fails with a passing error (network, rate limit, overload, unavailable, unknown) or takes more than 30 seconds, **When** the beat ends, **Then** the strip and the status line show Coach paused with the reason, the lines of that request go again at the next try, the tries are spaced further apart each time (15, 30, 60, then 120 seconds), and transcription shows no change.
 2. **Given** the provider refuses the key, the account or the model, **When** the beat ends, **Then** Coach is paused with what to do, and no request is made until the user presses `Try again` or saves a key.
-3. **Given** an answer holds no readable object, **When** it arrives, **Then** nothing is ticked, the lines go again at the next beat, and after two such answers in a row the strip shows Coach paused.
-4. **Given** 150 requests have been made for the meeting, **When** the next beat comes, **Then** no request is made, the strip says Coach stopped at 150 of 150, and never-say patterns and due points are still checked.
-5. **Given** the service worker is stopped by the browser mid-meeting, **When** the next beat wakes it, **Then** the coach continues from its stored state, and a request that was in flight counts as failed.
+3. **Given** an answer holds no readable object, **When** it arrives, **Then** nothing is ticked, the lines go again at the next beat, after two such answers in a row the strip shows Coach paused and the tries are spaced as for a failure, and after five in a row no request is made until the user presses `Try again`.
+4. **Given** 300 answered requests have been made for the meeting, **When** the next beat comes, **Then** no request is made until Stop, the strip says quietly from what time lines are waiting for the end of the call, never-say patterns and due points are still checked, and at Stop the waiting lines are checked. **Given** instead ten requests in a row have failed, **When** the next beat comes, **Then** no request is made until the user presses `Try again`, and the count of answered requests has not moved.
+5. **Given** the service worker is stopped by the browser mid-meeting, **When** the next beat wakes it, **Then** the coach continues from its stored state, the record is not closed, and the lines of a request that was in flight go again.
 6. **Given** speaker names are not working, **When** the strip is drawn, **Then** it says Coach cannot tell who is speaking, and no point is ticked from an unidentified line.
+
+7. **Given** a checklist pattern that backtracks without end on a long line (for example `(\w+\s?)+$`), **When** it is imported, **Then** the file is refused naming that entry; and if such a pattern is met during a call, **Then** it is switched off for that meeting within its time limit, the strip and the record say which entry is no longer checked, and Start, Stop, transcription and its keys never wait on it.
+8. **Given** a request is in flight, **When** the user unticks `Coach`, marks a doubt dealt with, dismisses a slip, gives a ruling or presses Stop, **Then** that change is in the record afterwards, the answer of a request abandoned by an untick or a Stop is discarded and is not a failure, and no request follows an untick.
 
 ### Edge Cases
 
@@ -221,10 +243,11 @@ The provider is down, slow, refuses the key or answers with something unreadable
 - Two panels are open: both show the same state; a control pressed in one shows in the other.
 - A second meeting cannot start while one runs (001), so there is never more than one coach.
 - The meeting has no line from a named other party for its whole length: nothing is overdue, nothing is ticked, and requests still carry the lines as unidentified.
-- The cap is reached and the user turns Coach off and on: the count is per meeting and does not reset.
+- The limit is reached and the user turns Coach off and on: the count is per meeting and does not reset.
+- The last check cannot be made (the provider is down at Stop, Coach was off, the other party declined, the browser crashed): the record says from what time nothing was checked, and every point still open is recorded as not checked, never as not done.
 - A doubt's cited line is relabelled or corrected: the doubt is withdrawn, as a tick is.
 - The panel is narrower than the strip's widest group: labels wrap; the strip never needs sideways scrolling and never takes more than 40% of the panel's height (it scrolls inside itself).
-- The imported file is larger than 100,000 characters, or a pattern is longer than 200 characters, or there are more than 100 points or 100 never-say entries: refused, with the limit named.
+- The imported file is larger than 100,000 characters, or a pattern is longer than 200 characters, or there are more than 100 points or 100 never-say entries, or a pattern overruns its time limit on the stress input: refused, with the limit or the entry named.
 
 ## Requirements *(mandatory)*
 
@@ -236,7 +259,7 @@ The provider is down, slow, refuses the key or answers with something unreadable
 - **FR-002**: While Coach's setting is on, the group MUST show: a provider choice (OpenAI by default), the key field of that provider, what that provider keeps (the same disclosure Ask shows), and the checklist control. This MUST hold whether Ask is on or off (decision 128).
 - **FR-003**: A chat key MUST still be stored once per provider (003): the key shown in Coach's group is the one Ask uses for the same provider. Coach adds no second credential.
 - **FR-004**: Coach MUST use its default model for the chosen provider (`gpt-6.1-sol` on OpenAI, decision 122; the chat default on Anthropic) and MUST offer no model choice.
-- **FR-005**: Importing a checklist MUST accept one `.json` file of at most 100,000 characters, read it with the core's validator, and either store it whole or refuse it showing every problem found; a refused file changes nothing. On top of the format's rules, a file with more than 100 points, more than 100 never-say entries, or a pattern longer than 200 characters MUST be refused.
+- **FR-005**: Importing a checklist MUST accept one `.json` file of at most 100,000 characters, validate it, and either store it whole or refuse it showing every problem found; a refused file changes nothing. On top of the format's rules, a file with more than 100 points, more than 100 never-say entries, or a pattern longer than 200 characters MUST be refused, and so MUST a file with a pattern that does not finish within 100 ms on each of the import's stress inputs (FR-058). No pattern MUST be run in the service worker at import.
 - **FR-006**: The imported checklist MUST be kept in the extension's local storage only, replaced whole by the next import and removed by its remove control. The group MUST show its name, its number of points and the date it was imported.
 - **FR-007**: Coach is **available** when its setting is on, a checklist is imported and a key is saved for its provider. While it is on and not available, the group MUST say which of the two is missing.
 
@@ -253,18 +276,18 @@ The provider is down, slow, refuses the key or answers with something unreadable
 
 **What is sent, where and when**
 
-- **FR-016**: While a meeting with Coach runs and Coach is on for it, the extension MUST examine the meeting on a 15-second beat, with the side panel open or closed. A request MUST be made only when a settled line is new or changed or a point must be judged again, never while another is in flight, never before the confirmation, and never while FR-014, FR-026 or FR-046 to FR-048 hold it back.
+- **FR-016**: While a meeting with Coach runs and Coach is on for it, the extension MUST examine the meeting on a 15-second beat, with the side panel open or closed. A request MUST be made only when a settled line is new or changed or a point must be judged again, never while another is in flight, never before the confirmation, never after Coach was turned off, and never while FR-014, FR-026 or FR-046 to FR-048 hold it back.
 - **FR-017**: A coach request MUST hold only: the fixed instruction; the checklist's point ids, who must say each, and their descriptions; the never-say entries that have a description; the user's name; the meeting's settled lines (reference, time, speaker as shown, text), each sent once and again only when changed; the notes, once and again when replaced; and the coach's own earlier answers for that meeting. It MUST NOT hold audio, the meeting platform's kept captions, Ask's questions or answers, a line that is not settled, the checklist's patterns, labels or approved lines, or a key.
 - **FR-018**: Coach requests MUST go only to the provider chosen for Coach. Nothing of Coach goes anywhere else.
 - **FR-019**: Only settled lines count (022 FR-009), so the strip runs behind the call. The strip MUST carry one line of help saying it is about half a minute behind.
-- **FR-020**: When a meeting with Coach stops for any reason the extension can see, the lines not yet sent MUST be checked once in one last request, if Coach is on and the cap allows. After that no request is ever made for that meeting.
+- **FR-020**: When a meeting with Coach stops for any reason the extension can see, every line not yet checked MUST be checked in a last check, provided Coach is on for the meeting. The last check is outside the limit of FR-026 and outside any pause; a request in flight at that moment is abandoned first and its lines join the last check; a last check that fails is tried again up to three times. Stop wins over every other pending change: once the last check has run or been given up, the record is closed and no request is ever made for that meeting.
 - **FR-021**: A point's description MAY say what does not count as covering it, in the description's own words (up to 300 characters). The request MUST carry every description whole and unchanged, and the fixed instruction MUST tell the model that everything a description requires must be met, that what it says does not count does not count, and that a part-match is not a tick. A contract test MUST hold both.
 - **FR-022**: The checklist format gains version 2 (decision 125). In a version-2 file a must-hit point MAY carry `dueBy`: a whole number of minutes from 1 to 240, or `"end"`; and the file MAY carry `closingMinute`, a whole number from 1 to 240. A version-1 file stays valid and means what it meant. A file MUST be refused when `dueBy` or `closingMinute` appears under `version: 1`, when `dueBy` is on a point that is not must-hit, or when either value is outside its range; the error names the field and the point.
 - **FR-023**: Minutes are counted on the conversation clock of 022 FR-006 (from the first settled line of a named other party; it does not run while every line is unidentified). A must-hit point with no `dueBy` is overdue when open two minutes in; with a number, when open at that minute; with `"end"`, never while the meeting runs. From `closingMinute`, an open point due by the end is marked still to do. When the meeting stops, every open must-hit point is recorded as not done, and those that had gone overdue keep the minute at which they did.
 - **FR-024**: The replay harness MUST apply the same due points, MUST report for every must-hit point its due point and whether and when it went overdue, and MUST report a point due by the end only as done or not done by the end of the call.
 - **FR-025**: The extension and the replay harness MUST run one implementation of the beat's decisions (what is examined, what is sent, how an answer is applied, what counts as a failure). The harness's results on the invented calls MUST differ from 022's only where this spec changes a rule (FR-023, FR-048).
-- **FR-026**: Requests MUST be capped at 150 per meeting, counting answered and failed ones. The strip MUST show the count against the cap. At the cap no further request is made, the strip says Coach has stopped and why, and the local checks (never-say patterns, due points, FR-014) go on.
-- **FR-027**: A request that has not finished within 30 seconds MUST be abandoned and counted as failed.
+- **FR-026**: Answered requests MUST be limited to 300 per meeting. A failed request, an abandoned one and the last check do not count. The strip MUST show the count against the limit. At the limit no further request is made until the last check; the strip says, quietly and in place, from what time lines are waiting for the end of the call; and the local checks (never-say patterns, due points, FR-014) go on.
+- **FR-027**: A request that has not finished within 30 seconds MUST be abandoned and counted as failed. A request abandoned because Coach was turned off or the meeting stopped is not a failure: it pauses nothing, schedules no retry and counts towards nothing (FR-061).
 
 **The strip**
 
@@ -277,27 +300,27 @@ The provider is down, slow, refuses the key or answers with something unreadable
 - **FR-034**: A risk in an answer MUST be logged as a doubt only when it cites a line that was sent, still exists, is settled and was spoken by a named other party; otherwise it is ignored and counted. A doubt whose line changes is withdrawn. The strip MUST show the number of open doubts and let the user open the list at any time; from `closingMinute` on, when the checklist gives one, the open doubts MUST be listed without asking. Each doubt shows the coach's words and the line's time as a link, and has a control that marks it dealt with.
 - **FR-035**: The strip MUST show at most one suggestion. A suggestion is shown only when it carries a line reference that was sent or the notes mark; with a line it shows that line's time as a link, from the notes it starts `From your notes:` and has no time (constitution II). A shown suggestion MUST NOT be replaced or cleared within 30 seconds of appearing, except that it is removed at once when its line changes or Coach goes off.
 - **FR-036**: Coach MUST NOT show, during a meeting or after it, a count of yeses, a score or rank of the user, or a prompt to close; and MUST NOT show any share or ratio of talking while a meeting runs (decision 127).
-- **FR-037**: While a meeting with Coach runs, the status line MUST show Coach's state: on with the provider's name, paused, stopped at the cap, or off (decision 114; constitution IV).
+- **FR-037**: While a meeting with Coach runs, the status line MUST show Coach's state: on with the provider's name, paused, at the limit, waiting for the user, or off (decision 114; constitution IV).
 - **FR-038**: While speaker names are not working, the strip MUST say that Coach cannot tell who is speaking.
 
 **After the call**
 
-- **FR-039**: A meeting with Coach MUST have one coach record, stored with the meeting in the extension's local database in its own store, holding: the checklist as it was at Start, the confirmation time, the provider and model, every point's state with its line and time, the points that went overdue and when, the slips, the doubts with their state, the numbers of requests, failures and unreadable answers, the tokens used, whether the last check ran, and the two observations. While the meeting runs it also holds the coach's conversation (the lines as sent and the answers); that part MUST be removed when the meeting's last check is done.
-- **FR-040**: After the last check the record MUST NOT change, except that a doubt can still be marked dealt with until the transcript is closed.
-- **FR-041**: After Stop the strip MUST show the final state: each point done with its time or not done, overdue points marked, slips, doubts, and the observations of FR-042 and FR-043. A record closed without the last check says so.
-- **FR-042**: The first observation is shown only after the meeting has stopped, only when at least 80% of the transcript's words are on lines with an identified speaker, and only when the user's words are more than 60% of the words on those lines. It states the share as a whole percentage.
+- **FR-039**: A meeting with Coach MUST have one coach record, stored with the meeting in the extension's local database in its own store, holding: the checklist as it was at Start, the confirmation time, the provider and model, every point's state with its line and time, the points that went overdue and when, the slips, the doubts with their state, the numbers of answered, failed and unreadable requests, the tokens used, the time up to which the call was checked and, when that is not the end of the call, why; the never-say entries switched off under FR-059; and the two observations. While the meeting runs it also holds the coach's conversation (the lines as sent and the answers); that part MUST be removed when the record is closed.
+- **FR-040**: A closed record MUST NOT change, with two exceptions that stay possible until the transcript is closed: a doubt can be marked dealt with, and a slip warning can be dismissed. Every other command on a closed record is refused.
+- **FR-041**: After Stop the strip MUST show the final state: each point done with its time, not done, or not checked; overdue points marked; slips; doubts; and the observations of FR-042 and FR-043. A point is recorded as not done only when the call was checked to its end. When it was not, the strip MUST say from what time nothing was checked and why, and every point still open is shown as not checked.
+- **FR-042**: The first observation is shown only after the meeting has stopped, only when at least 80% of the transcript's words are on lines with an identified speaker, and only when the user's words are more than 60% of the words on those lines. It states the share as a whole percentage and says that it counts lines with a known speaker only.
 - **FR-043**: The second observation is shown only after the meeting has stopped, only when the user's settled lines hold at least six questions (a sentence ending in a question mark), and only when more than half of them start in the first third of the time between the first and the last line of a named other party. Both observations are computed on the machine, with no model.
-- **FR-044**: `Download coach record` MUST save the record as one text file of its own, named after the meeting's download name with `Coach` added, from the strip after Stop and from that meeting's view on the Transcripts screen. No transcript download, zip or merged file MUST hold anything from the coach, and nothing from the coach MUST be written into a transcript line (constitution II).
+- **FR-044**: `Download coach record` MUST save the record as one text file of its own, named after the meeting's download name with `Coach` added, from the strip after Stop and from that meeting's view on the Transcripts screen. The file MUST say from what time nothing was checked, when that is so, and mark later open points not checked. No transcript download, zip or merged file MUST hold anything from the coach, and nothing from the coach MUST be written into a transcript line (constitution II).
 - **FR-045**: Deleting a meeting MUST delete its coach record in the same step, with its transcript, chat and notes; nothing of it remains readable. A coach record is otherwise kept as long as its meeting is. Removing the checklist in Settings MUST NOT change any stored record.
 
 **When it fails**
 
-- **FR-046**: A request that fails with a passing error or is abandoned (FR-027) MUST show Coach as paused with a plain reason in the strip and the status line, MUST leave its lines to go again at the next beat, and MUST be retried at the next beat without the user doing anything.
+- **FR-046**: A request that fails with a passing error or is abandoned for time (FR-027) MUST show Coach as paused with a plain reason in the strip and the status line, and MUST leave its lines to go again. Retries MUST back off: the next try comes no sooner than 15, then 30, then 60, then 120 seconds after the last failure, and stays at 120. After ten failures in a row no request is made until the user presses `Try again`. The first answered request clears the pause and the spacing.
 - **FR-047**: A request refused for the key, the account, billing or the model MUST pause Coach with what the user can do, and no request MUST be made until the user presses `Try again` or a key is saved. A key missing at the time of a beat is treated the same way.
-- **FR-048**: An answer with no readable object MUST tick nothing and MUST be treated as no answer: its turn is not kept and its lines go again at the next beat. It is counted. Two in a row show Coach as paused; the next readable answer clears it. (Changes 022's harness, which kept such a turn.)
-- **FR-049**: No failure of Coach (a provider error, an unreadable answer, a slow pattern, an error in its own code, a full cap) MUST stop, delay or alter capture, transcription, speaker names, the stored transcript or its downloads. The never-say patterns MUST be run outside the document that captures audio.
-- **FR-050**: The coach's state MUST be stored after every beat, so that a service worker restarted by the browser continues the same record; a request in flight at the restart counts as failed.
-- **FR-051**: A meeting that ended without the extension seeing it end MUST have its coach record closed at the next start of the extension, without the last check, with the conversation removed (FR-039).
+- **FR-048**: An answer with no readable object MUST tick nothing and MUST be treated as no answer: its turn is not kept and its lines go again. It counts as an answered request (it was paid for). Two in a row show Coach as paused and space the tries as FR-046 does; five in a row stop requests until the user presses `Try again`; the next readable answer clears it. So neither an outage nor a run of unreadable answers can use up the meeting's limit. (Changes 022's harness, which kept such a turn.)
+- **FR-049**: No failure of Coach (a provider error, an unreadable answer, a slow pattern, an error in its own code, a reached limit) MUST stop, delay or alter capture, transcription, the minting of transcription keys, Start, Stop, speaker names, the stored transcript or its downloads.
+- **FR-050**: The coach's state MUST be stored after every beat, so that a service worker restarted by the browser during a meeting continues the same record. A restart MUST NOT close a record: the lines of a request that was in flight go again, and nothing is paused on its account.
+- **FR-051**: A meeting that ended without the extension seeing it end (a crash) MUST have its coach record closed when the next meeting begins, at the moment 001 marks that meeting as interrupted, and at no other time: never when the service worker starts. It is closed without a last check, as not checked from the last checked time, with the conversation removed.
 
 **Disclosure, copy and records**
 
@@ -307,24 +330,28 @@ The provider is down, slow, refuses the key or answers with something unreadable
 - **FR-055**: The extension MUST gain no new permission and no new network destination.
 - **FR-056**: 003 FR-016, 017 FR-003 and FR-004, 001 FR-007 and 022 FR-001, FR-003 to FR-006 and FR-020 MUST be amended, narrowly, where this feature changes them, each with a design decision naming its source and date.
 - **FR-057**: 022 FR-023 stands: no real call, nothing from one and nothing derived from one is written anywhere in this repo. The real-call check of this feature is recorded as pass or fail with its date and nothing about the call.
+- **FR-058**: No checklist pattern MUST ever be run on the service worker's thread or on the audio-capturing document's own thread, at import or during a call. Patterns MUST be run in a separate worker that the extension can stop: at import with a limit of 100 ms per pattern per stress input, during a call with a limit of 250 ms per batch of lines. Patterns are compiled once per worker, not on every check.
+- **FR-059**: A pattern that overruns its limit during a call MUST be switched off for the rest of that meeting; the worker is stopped and started again without it, the other patterns go on, the strip says which never-say entry is no longer checked, and the record and its file say so. If the pattern is one of the transcript question's (FR-014), the question asked again can no longer be recognised: Coach then holds its requests and asks the user with `They agreed` and `They declined` once, and the record says why.
+- **FR-060**: Every change to a coach record MUST go through one path in the service worker that applies changes one at a time, each to the record as it then is. A beat's result is applied only to the fields a beat owns, only if the request it belongs to is still the record's current one and Coach is still on; otherwise the result is discarded. A command's change (off, on, a ruling, dealt with, a dismissal, try again) made while a request is in flight MUST survive that request's completion.
+- **FR-061**: Turning Coach off, or stopping the meeting, MUST abandon the request in flight. An abandoned request is not a failure, is not counted, pauses nothing and schedules no retry; its lines stay unchecked and go with the next request or the last check.
 
 ### Key Entities
 
 - **Coach settings**: on or off, and the provider. No key.
 - **Imported checklist**: the validated checklist (022, with version 2's due points), its file name and the date it was imported.
 - **Coach record**: one per meeting with Coach (FR-039).
-- **Point state**: open, done (line id, time, by an answer or by the confirmation), overdue (minute), still to do, not done.
+- **Point state**: open, done (line id, time, by an answer or by the confirmation), overdue (minute), still to do, not done (the call was checked to its end), not checked (it was not).
 - **Slip**: a never-say entry, a line id, a time, found by a pattern or judged, dismissed or not.
 - **Doubt**: the coach's words, a line id, a time, open or dealt with.
 - **Suggestion**: one question, a line id or the notes mark, the time it was first shown.
-- **Coach status**: on, off (by the user or by a no), waiting for the user's ruling, paused (reason; retrying or waiting for the user), stopped at the cap, ended.
+- **Coach status**: on, off (by the user or by a no), waiting for the user's ruling, paused (reason; retrying or waiting for the user), at the limit (waiting for the last check), ended.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
 - **SC-001**: With Coach's setting off, or a meeting started without the box ticked, the automated suite observes zero coach requests and zero coach records, and the main view holds no element of Coach.
-- **SC-002**: Across the automated suite, no coach request is made for a meeting without a stored confirmation, and none after a no, after Coach is turned off, after the cap or after the last check.
+- **SC-002**: Across the automated suite, no coach request is made for a meeting without a stored confirmation, and none after a no, after Coach is turned off or after the last check; at the limit none until the last check.
 - **SC-003**: On the invented calls with the fake provider, the harness ticks every point the labels mark as hit by an identified speaker and none marked missed, as in 022, and the point due by the end is never reported overdue.
 - **SC-004**: Every version-1 checklist fixture of 022 is accepted unchanged and produces the same must-hit results as in 022.
 - **SC-005**: In the e2e build, with transcription failing over to reconnect and the chat fixture failing every request, every transcript line of the fixture is stored and shown, and the strip shows Coach paused.
@@ -332,11 +359,26 @@ The provider is down, slow, refuses the key or answers with something unreadable
 - **SC-007**: Deleting a meeting leaves no row for it in any store, the coach record's included.
 - **SC-008**: No transcript download holds a string from the coach's record, in any of the three download forms.
 - **SC-009**: The strip passes the automated accessibility check, and at 320 × 600 px takes no more than 40% of the height with a 12-point checklist in five groups.
-- **SC-010**: In a real 15-minute Meet call on the default model, checked by the owner: the ticks he expects appear, typically within about half a minute of the line; no never-say warning appears that he judges false; the count ends near 40 requests; the transcript is complete. Recorded as pass or fail with the date (FR-057).
+- **SC-011**: With a checklist holding the pattern `(\w+\s?)+$` and a 2,000-character line, the automated suite shows the import refused within one second; and, with that pattern forced past import, a running meeting whose service worker answers a transcription-key request within 100 ms while the pattern is being matched, the entry switched off, and the other entries still checked.
+- **SC-012**: For each of the commands off, ruling, dealt with, dismiss and try again arriving while a request is in flight, and for Stop arriving while a request is in flight, the automated suite shows the command's change in the stored record after the request ends, no request after an off, no failure recorded for an abandoned request, and exactly one last check after Stop.
+- **SC-013**: In a replay of a 90-minute invented call at the measured rate, the limit is not reached; in one long enough to reach it, the points said after the limit are ticked by the last check, and with the last check made to fail they are recorded as not checked.
+- **SC-010**: In a real 15-minute Meet call on the default model, checked by the owner: the ticks he expects appear, typically within about half a minute of the line; no never-say warning appears that he judges false; the count ends near 40 answered requests; the transcript is complete. Recorded as pass or fail with the date (FR-057).
 
 ## Cost
 
-Measured in the proof on `gpt-6.1-sol`: about 38 requests and 180,000 input tokens for a 15-minute call, 95% read from the provider's cache, about $0.05 a call at the provider's published prices of 2026-11-26. The cost of a call grows faster than its length, because each request replays the call so far (from cache). A call run to the cap of 150 requests has not been measured; from the measured growth it is estimated at under $1. The manual check records the request count and token totals of one real call so the estimate can be replaced by a measurement. The provider bills the user's own key; the extension shows the request count, not money.
+Measured in the proof on `gpt-6.1-sol`: about 38 requests and 180,000 input tokens for a 15-minute call, 95% read from the provider's cache, about $0.05 a call at the provider's published prices of 2026-11-26. That is about 2.5 requests a minute.
+
+The cost of a call grows with the square of its length, because each request replays the call so far (from cache). Nothing longer than 15 minutes has been measured; the figures below are that growth applied to the measurement, and are estimates:
+
+| Call length | Answered requests | Estimated cost |
+|---|---|---|
+| 15 minutes (measured) | about 38 | about $0.05 |
+| 30 minutes | about 75 | about $0.20 |
+| 60 minutes | about 150 | about $0.80 |
+| 90 minutes | about 225 | about $1.80 |
+| at the limit (about 2 hours) | 300 | about $3.10 |
+
+The limit is 300 so that a 90-minute call is covered with a third to spare; a slower beat late in a long call was considered and left out, because it saves about a fifth of the cost and makes the strip later exactly when the closing points are said. The last check adds one request. The manual check records the answered count and token totals of one real call, and task T009 replays a 90-minute invented call for the counts, so the estimates can be replaced. The provider bills the user's own key; the extension shows the request count, not money.
 
 ## Out of scope
 
@@ -359,3 +401,23 @@ Measured in the proof on `gpt-6.1-sol`: about 38 requests and 180,000 input toke
 - English calls. The transcription's punctuation is good enough to count questions for the second observation; where it is not, the observation is not shown (fewer than six).
 - A user who turns Coach on has read what the provider keeps; the disclosure is the same text Ask shows, with Coach's sentence added.
 - The fixed instruction is byte-identical to the one proven in 022's second run. Any change to it is a change to proven behaviour and needs a new run of the harness before release.
+
+## Red team, round 1 (26 Nov)
+
+Three must-fixes and five should-fixes, all accepted.
+
+**Must-fix**
+
+1. *A slow pattern could freeze the service worker.* Patterns were to be matched, and validated at import, on the service worker's one thread, which also mints every transcription key and handles Start and Stop; FR-049 was false as designed. Fixed: patterns never run there or on the audio-capturing document's own thread. During a call they run in a dedicated worker started by the offscreen document, at import in one started by the side panel; either is stopped on a time limit. An overrunning pattern is refused at import and switched off for the meeting during a call, and the record says so (FR-005, FR-049, FR-058, FR-059, SC-011; research R11; tasks T032, T033).
+2. *The beat wrote back a stale record.* A beat read the record, waited up to 30 seconds for the provider, and stored its own old copy, losing any command made meanwhile and sending a request after Coach was turned off. Fixed: one serialised write path; a beat's completion re-reads the record and applies only its own result, and only if its request is still current and Coach is on; an abandoned request is never a failure; Stop wins and the last check is guaranteed (FR-020, FR-027, FR-060, FR-061, SC-012; research R15; task T034).
+3. *The cap made every call over about an hour wrong.* At 150 requests the limit fell near minute 59, later points were never sent and were recorded as not done, and the file did not say so. Fixed: the limit is 300 answered requests, sized for 90 minutes with the cost stated; the last check is outside the limit; a record not checked to its end says from what time, and marks open points not checked, never not done (FR-020, FR-026, FR-039, FR-041, FR-044, SC-013; Cost).
+
+**Should-fix**
+
+4. *Where the figures come from* is now stated: both columns are the second run, on the instruction of `a322e66`, firm labels. Decision 122 and task T030 say the same.
+5. *The plan's readings were listed as owner rulings.* Decisions 116, 124, 125, 127 and 128 are now under "The plan's readings, awaiting the owner", and three points are OPEN for him, with a task that holds the work that depends on them (T036).
+6. *Orphaned records* are closed when the next meeting begins, never at service-worker start-up, which happens mid-meeting by design (FR-050, FR-051; research R8; tasks T014, T017).
+7. *Failures and the limit*: retries back off, an abandoned request does not count, failed requests do not use the limit, and ten failures or five unreadable answers in a row wait for the user (FR-026, FR-046, FR-048).
+8. *A closed record* still takes "dealt with" and a slip dismissal, and nothing else (FR-040).
+
+**Notes fixed**: turning Coach off in Settings takes effect at once (US7.6, FR-015); the talk-share line says it counts lines with a known speaker only; the confirmation is worded as the user's own statement; US6 and FR-043 give the same "first third"; task T035 checks in a real panel whether the Meet-only line can read the active tab's address.

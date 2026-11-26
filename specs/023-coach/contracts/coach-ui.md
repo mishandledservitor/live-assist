@@ -43,7 +43,7 @@ The validator's error texts (S12, the set in `src/core/coach/checklist.ts` plus 
 | Id | String | When |
 |---|---|---|
 | M1 | `Coach this call` | tick box; shown when Coach is available and no meeting runs; unticked on every panel opening and after every meeting |
-| M2 | `Coach works on Google Meet calls only.` | the active tab is not a Meet call; the box is disabled |
+| M2 | `Coach works on Google Meet calls only.` | the active tab's address can be read and is not a Meet call; the box is disabled. If the address cannot be read (research R16, T035) the box stays enabled and a refused Start shows this line |
 
 While M1 is ticked the notes control is shown even with Ask off.
 
@@ -54,7 +54,7 @@ Shown whatever the reminder setting. Same dialog element as today (`role="alertd
 | Id | String |
 |---|---|
 | C1 | `Ask everyone in the meeting before you start: the call is transcribed and read by AI. Their voices are sent to ElevenLabs. During the call the transcript and your notes are sent to {provider}. The transcript is kept on this computer.` |
-| C2 | `I asked, and they agreed` (tick box) |
+| C2 | `I asked, and they agreed` (tick box). This is the user's own statement: the extension did not hear it, and every place that reports it says who confirmed (the record file's fourth line). |
 | C3 | `Start` (disabled until C2 is ticked), `Cancel` |
 
 Without Coach the reminder is unchanged.
@@ -67,7 +67,7 @@ One more dot, label `Coach`, only for a running meeting with a coach record.
 |---|---|---|
 | on | `on, sending to {provider}` | ok |
 | paused | `paused` | problem; the reason is the strip's P-line, repeated in the problems list |
-| capped | `stopped` | problem |
+| at-limit | `waiting for the end of the call` | neutral |
 | hold-ruling | `waiting for you` | problem |
 | off-user, off-declined | `off` | neutral |
 
@@ -75,15 +75,15 @@ One more dot, label `Coach`, only for a running meeting with a coach record.
 
 A `section` labelled `Coach`, `aria-live="off"`. Max height 40% of the panel, scrolling inside itself; labels wrap; no sideways scroll at 320 px.
 
-Row 1: tick box `Coach` (T1), the count `{n} of 150` (T2), and a help mark whose text is T3.
+Row 1: tick box `Coach` (T1), the count `{n} of 300` (T2), and a help mark whose text is T3.
 
 | Id | String | When |
 |---|---|---|
 | T1 | `Coach` | tick box; unticking turns Coach off for the meeting |
-| T2 | `{n} of 150` | requests so far |
+| T2 | `{n} of 300` | requests so far |
 | T3 | `About half a minute behind the call.` | help text |
 | T4 | group names and point labels | from the checklist, never from the extension |
-| T5 | `done at {mm:ss}`, `done before Start`, `not done yet`, `next`, `overdue`, `still to do`, `not done` | each point's state, visible as a mark and given in words to assistive technology; `{mm:ss}` is a link to the line |
+| T5 | `done at {mm:ss}`, `done before Start`, `not done yet`, `next`, `overdue`, `still to do`, `not done`, `not checked` | each point's state, visible as a mark and given in words to assistive technology; `{mm:ss}` is a link to the line |
 | T6 | `Don't say: {label}. Correct: {correct}.` or `Don't say: {label}.` followed by `{mm:ss}` | the slip warning, `role="alert"`; the only alert in Coach |
 | T7 | `Dismiss` | on T6 |
 | T8 | `{n} slips` | after the first slip |
@@ -98,13 +98,16 @@ Pauses (one line, in the strip and in the status line's problems list):
 
 | Id | String | Kinds |
 |---|---|---|
-| P1 | `Coach paused: couldn't reach {provider}. Trying again.` | network, unavailable, overloaded, unknown, timeout |
+| P1 | `Coach paused: couldn't reach {provider}. Trying again.` | network, unavailable, overloaded, unknown, timeout; tries come 15, 30, 60, then 120 seconds apart |
+| P1b | `Coach paused: couldn't reach {provider}.` with button `Try again` | ten failures in a row |
 | P2 | `Coach paused: {provider} is limiting requests. Trying again.` | rate-limited |
 | P3 | `Coach paused: {provider} refused the key. Check it in Settings.` with button `Try again` | invalid-key, forbidden, missing-key |
 | P4 | `Coach paused: check billing for your {provider} account.` with `Try again` | billing |
 | P5 | `Coach paused: {provider} can't use this model right now.` with `Try again` | model-unavailable |
 | P6 | `Coach paused: the last answers couldn't be read. Trying again.` | two unreadable answers in a row |
-| P7 | `Coach stopped: 150 of 150 requests used.` | capped |
+| P6b | `Coach paused: the answers couldn't be read.` with button `Try again` | five in a row |
+| P7 | `Lines after {mm:ss} are checked when you press Stop.` | at the limit; not an alert, no problem tone |
+| P8 | `No longer checking: {label}.` | a never-say entry switched off for the meeting (FR-059) |
 
 Order of rows: row 1; T6 when there is a slip; T12, T13, T14 or a P-line when one applies; the groups; T9 and T10; T11.
 
@@ -112,13 +115,14 @@ Keyboard: every control is a native button, link or tick box in document order; 
 
 ## After Stop
 
-The strip stays for the meeting shown until `Close transcript`. Row 1 loses the tick box and the count; the points show `done at {mm:ss}` or `not done`, with `overdue` kept where it applied.
+The strip stays for the meeting shown until `Close transcript`. Row 1 loses the tick box and the count; the points show `done at {mm:ss}`, `not done` or `not checked`, with `overdue` kept where it applied. `Dealt with` and `Dismiss` still work; nothing else does (FR-040).
 
 | Id | String | When |
 |---|---|---|
-| A1 | `You spoke for about {n}% of the call.` | FR-042 |
+| A1 | `On the lines with a known speaker, you spoke about {n}% of the words.` | FR-042 |
 | A2 | `Most of your questions came in the first third of the call.` | FR-043 |
-| A3 | `The call ended before the last lines were checked.` | no last check |
+| A3 | `Nothing after {mm:ss} was checked: {why}.` with `{why}` one of `the request limit was reached`, `Coach was off`, `they declined`, `{provider} could not be reached`, `the call was interrupted` | the record has `unchecked`; open points then read `not checked` |
+| A5 | `Checking the last lines.` | status `closing` |
 | A4 | `Download coach record` | button, here and on the Transcripts single-meeting view |
 
 ## Never shown (the review's Delete list, A16)
