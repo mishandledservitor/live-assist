@@ -210,8 +210,25 @@ describe('CoachStrip: the slip warning (T6 to T8)', () => {
     expect(within(region()).queryByRole('alert')).toBeNull();
   });
 
-  it('shows no count for a single slip: the warning itself is it', () => {
+  it('shows 1 slip beside the warning for a single slip', () => {
     strip(coachViewFixture({ slip: slip(), slipCount: 1 }));
+    expect(within(region()).getByText('1 slip')).toBeTruthy();
+    expect(within(region()).getByRole('alert')).toBeTruthy();
+  });
+
+  it('keeps showing 1 slip after the only slip was dismissed, with no warning', () => {
+    strip(coachViewFixture({ slip: null, slipCount: 1 }));
+    expect(within(region()).getByText('1 slip')).toBeTruthy();
+    expect(within(region()).queryByRole('alert')).toBeNull();
+  });
+
+  it('shows 2 slips for two', () => {
+    strip(coachViewFixture({ slip: slip(), slipCount: 2 }));
+    expect(within(region()).getByText('2 slips')).toBeTruthy();
+  });
+
+  it('shows no count at zero', () => {
+    strip(coachViewFixture({ slip: null, slipCount: 0 }));
     expect(region().textContent).not.toMatch(/\d+ slips?/);
   });
 });

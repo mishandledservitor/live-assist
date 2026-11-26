@@ -86,7 +86,7 @@ Row 1: tick box `Coach` (T1), the count `{n} of 360` (T2), and a help mark whose
 | T5 | `done at {mm:ss}`, `done before Start`, `not done yet`, `next`, `overdue`, `still to do`, `not done`, `not checked` | each point's state, visible as a mark and given in words to assistive technology; `{mm:ss}` is a link to the line |
 | T6 | `Don't say: {label}. Correct: {correct}.` or `Don't say: {label}.` followed by `{mm:ss}` | the slip warning, `role="alert"`; the only alert in Coach |
 | T7 | `Dismiss` | on T6 |
-| T8 | `{n} slips` | after the first slip |
+| T8 | `1 slip` \| `{n} slips` | from the first slip on, whether or not it has been dismissed; `1 slip` for one, `{n} slips` for two or more; nothing at zero |
 | T9 | `Doubts: {n}` | button that opens and closes the list; `{n}` is the open ones |
 | T10 | `{text} {mm:ss}` and button `Dealt with` | one row per open doubt; listed without asking from the closing minute |
 | T11 | `Try: {text} {mm:ss}` or `From your notes: {text}` | the suggestion |

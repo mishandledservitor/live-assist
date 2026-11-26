@@ -186,7 +186,9 @@ export function CoachStrip({
           </button>
         </div>
       )}
-      {view.slipCount >= 2 && <p className="coach-note">{view.slipCount} slips</p>}
+      {view.slipCount >= 1 && (
+        <p className="coach-note">{view.slipCount === 1 ? '1 slip' : `${view.slipCount} slips`}</p>
+      )}
       {view.status === 'hold' && (
         <p className="coach-note">
           They may have said no to the transcript. Did they agree?{' '}
