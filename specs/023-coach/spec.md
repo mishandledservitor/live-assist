@@ -68,7 +68,7 @@ The user is about to run a call on Google Meet. They tick `Coach this call`, pre
 
 **Acceptance Scenarios**:
 
-1. **Given** Coach is set up and the active tab is a Meet call, **When** the user ticks `Coach this call`, presses Start and confirms, **Then** the meeting starts and the strip appears between the status line and the transcript with every point of the checklist unticked under its group, in the file's order, except the transcript-notice point, which is ticked with the time of the confirmation.
+1. **Given** Coach is set up and the active tab is a Meet call, **When** the user ticks `Coach this call`, presses Start and confirms, **Then** the meeting starts and the strip appears between the status line and the transcript with every point of the checklist unticked under its group, in the file's order, except the transcript-notice point, which is ticked and marked as confirmed before Start.
 2. **Given** a running meeting with Coach on, **When** an answer cites a settled line spoken by the party a point names, **Then** that point shows as done with that line's time, and selecting the time scrolls the transcript to that line.
 3. **Given** several points are open, **When** the strip is drawn, **Then** exactly one is marked as next: the first open point in the file's order.
 4. **Given** a ticked point whose cited line is then relabelled, corrected or split, **When** the next beat runs, **Then** the point shows as open again until an answer ticks it on a valid line (022 FR-015).
@@ -269,13 +269,13 @@ The provider is down, slow, refuses the key or answers with something unreadable
 **The strip**
 
 - **FR-028**: For a meeting with a coach record, the main view MUST show the strip between the status line and the transcript, and nowhere else. It MUST never take more than 40% of the panel's height, never need sideways scrolling at 320 px, never cover the transcript, never move the focus, never open a dialog and never make a sound.
-- **FR-029**: The strip MUST show every point by its label, under its group's name, groups in the order they first appear in the file and points in the file's order; points without a group are shown without a heading. A done point shows a tick and the time of its line as a link that scrolls the transcript to that line; the point ticked by the confirmation shows the confirmation's time and no link. Each state MUST also be given in words to assistive technology.
+- **FR-029**: The strip MUST show every point by its label, under its group's name, groups in the order they first appear in the file and points in the file's order; points without a group are shown without a heading. A done point shows a tick and the time of its line as a link that scrolls the transcript to that line; the point ticked by the confirmation is marked as confirmed before Start and has no link (the record keeps the time, FR-012). Each state MUST also be given in words to assistive technology.
 - **FR-030**: Exactly one open point, the first in the file's order, MUST be marked as next while any is open and Coach is on.
 - **FR-031**: The tick rules of 022 (FR-014, FR-015) apply unchanged: a tick rests on a line id, only on a settled line spoken by the party the point names, stays unless that line changes, and is then judged again.
 - **FR-032**: An overdue point MUST be shown differently from an open one, in place, with the word for it; a point still to do (FR-023) likewise. Neither is announced as an alert.
 - **FR-033**: A never-say slip, found by a pattern or judged by the model on a settled line spoken by the user (022 FR-007, FR-008), MUST be shown as a warning with the entry's label, the correct figure when the checklist gives one, and the line's time as a link. It is the only element of Coach announced as an alert. The latest slip stays until dismissed or replaced; the strip shows the number of slips so far.
 - **FR-034**: A risk in an answer MUST be logged as a doubt only when it cites a line that was sent, still exists, is settled and was spoken by a named other party; otherwise it is ignored and counted. A doubt whose line changes is withdrawn. The strip MUST show the number of open doubts and let the user open the list at any time; from `closingMinute` on, when the checklist gives one, the open doubts MUST be listed without asking. Each doubt shows the coach's words and the line's time as a link, and has a control that marks it dealt with.
-- **FR-035**: The strip MUST show at most one suggestion. A suggestion is shown only when it carries a line reference that was sent or the notes mark; with a line it shows that line's time as a link, from the notes it starts `From your notes:` and has no time (constitution II). A shown suggestion MUST NOT be replaced within 30 seconds of appearing. A suggestion is removed when its line changes or Coach goes off.
+- **FR-035**: The strip MUST show at most one suggestion. A suggestion is shown only when it carries a line reference that was sent or the notes mark; with a line it shows that line's time as a link, from the notes it starts `From your notes:` and has no time (constitution II). A shown suggestion MUST NOT be replaced or cleared within 30 seconds of appearing, except that it is removed at once when its line changes or Coach goes off.
 - **FR-036**: Coach MUST NOT show, during a meeting or after it, a count of yeses, a score or rank of the user, or a prompt to close; and MUST NOT show any share or ratio of talking while a meeting runs (decision 127).
 - **FR-037**: While a meeting with Coach runs, the status line MUST show Coach's state: on with the provider's name, paused, stopped at the cap, or off (decision 114; constitution IV).
 - **FR-038**: While speaker names are not working, the strip MUST say that Coach cannot tell who is speaking.
@@ -317,7 +317,7 @@ The provider is down, slow, refuses the key or answers with something unreadable
 - **Slip**: a never-say entry, a line id, a time, found by a pattern or judged, dismissed or not.
 - **Doubt**: the coach's words, a line id, a time, open or dealt with.
 - **Suggestion**: one question, a line id or the notes mark, the time it was first shown.
-- **Coach status**: on, off (by the user, by a no, or never confirmed), waiting for the user's ruling, paused (reason; retrying or waiting for the user), stopped at the cap, ended.
+- **Coach status**: on, off (by the user or by a no), waiting for the user's ruling, paused (reason; retrying or waiting for the user), stopped at the cap, ended.
 
 ## Success Criteria *(mandatory)*
 

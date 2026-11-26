@@ -1,0 +1,126 @@
+# Contract: Coach on screen (023)
+
+Every string here is a working label. Each goes through the copy review before it ships and is recorded as K51 in `specs/006-panel-redesign/copy-review.md` (FR-053); the review may change the words, not the behaviour. `{provider}` is `OpenAI` or `Anthropic`.
+
+## Surfaces
+
+| Surface | What Coach adds |
+|---|---|
+| Settings screen | one group, `Coach`, after `Questions` |
+| Main view, before Start | a tick box beside the notes control; one line when the tab is not a Meet call |
+| The consent reminder at Start | a variant with the provider named and a confirmation box |
+| Main view, status line | one dot, `Coach` |
+| Main view, between the status line and the transcript | the strip |
+| Transcripts screen, single-meeting view | one secondary button, `Download coach record` |
+
+Nothing else changes. With Coach's setting off, only the Settings group's tick box exists.
+
+## Settings group
+
+| Id | String | When |
+|---|---|---|
+| S1 | `Coach` | group heading |
+| S2 | `Follow a checklist during the call` | the tick box |
+| S3 | `Provider` | label of the choice (`OpenAI`, `Claude`, as under Questions) |
+| S4 | `Checklist` | heading over the import control |
+| S5 | `Import checklist` | button, no checklist stored |
+| S6 | `{name} · {n} points · imported {date}` | a checklist is stored |
+| S7 | `Replace` , `Remove` | buttons beside S6 |
+| S8 | `This file can't be used as a checklist:` | above the list of problems |
+| S9 | `Add a checklist to use Coach.` | setting on, no checklist |
+| S10 | `Add a {provider} key to use Coach.` | setting on, no key for the provider |
+
+The key field is the existing `KeyBlock` for the chosen provider and the retention text the existing `ChatRetention`, closed by default (018). `ChatRetention`'s text gains one sentence per provider, in setup and Settings (FR-052):
+
+| Id | String |
+|---|---|
+| S11 | `While Coach is on for a meeting, the transcript and that meeting's notes are also sent to {provider} during the call.` |
+
+The validator's error texts (S12, the set in `src/core/coach/checklist.ts` plus the four of version 2 and the four import limits) are listed one per line under S8.
+
+## Before Start
+
+| Id | String | When |
+|---|---|---|
+| M1 | `Coach this call` | tick box; shown when Coach is available and no meeting runs; unticked on every panel opening and after every meeting |
+| M2 | `Coach works on Google Meet calls only.` | the active tab is not a Meet call; the box is disabled |
+
+While M1 is ticked the notes control is shown even with Ask off.
+
+## The reminder at Start, with Coach ticked
+
+Shown whatever the reminder setting. Same dialog element as today (`role="alertdialog"`).
+
+| Id | String |
+|---|---|
+| C1 | `Ask everyone in the meeting before you start: the call is transcribed and read by AI. Their voices are sent to ElevenLabs. During the call the transcript and your notes are sent to {provider}. The transcript is kept on this computer.` |
+| C2 | `I asked, and they agreed` (tick box) |
+| C3 | `Start` (disabled until C2 is ticked), `Cancel` |
+
+Without Coach the reminder is unchanged.
+
+## Status line
+
+One more dot, label `Coach`, only for a running meeting with a coach record.
+
+| State | Text | Tone |
+|---|---|---|
+| on | `on, sending to {provider}` | ok |
+| paused | `paused` | problem; the reason is the strip's P-line, repeated in the problems list |
+| capped | `stopped` | problem |
+| hold-ruling | `waiting for you` | problem |
+| off-user, off-declined | `off` | neutral |
+
+## The strip
+
+A `section` labelled `Coach`, `aria-live="off"`. Max height 40% of the panel, scrolling inside itself; labels wrap; no sideways scroll at 320 px.
+
+Row 1: tick box `Coach` (T1), the count `{n} of 150` (T2), and a help mark whose text is T3.
+
+| Id | String | When |
+|---|---|---|
+| T1 | `Coach` | tick box; unticking turns Coach off for the meeting |
+| T2 | `{n} of 150` | requests so far |
+| T3 | `About half a minute behind the call.` | help text |
+| T4 | group names and point labels | from the checklist, never from the extension |
+| T5 | `done at {mm:ss}`, `done before Start`, `not done yet`, `next`, `overdue`, `still to do`, `not done` | each point's state, visible as a mark and given in words to assistive technology; `{mm:ss}` is a link to the line |
+| T6 | `Don't say: {label}. Correct: {correct}.` or `Don't say: {label}.` followed by `{mm:ss}` | the slip warning, `role="alert"`; the only alert in Coach |
+| T7 | `Dismiss` | on T6 |
+| T8 | `{n} slips` | after the first slip |
+| T9 | `Doubts: {n}` | button that opens and closes the list; `{n}` is the open ones |
+| T10 | `{text} {mm:ss}` and button `Dealt with` | one row per open doubt; listed without asking from the closing minute |
+| T11 | `Try: {text} {mm:ss}` or `From your notes: {text}` | the suggestion |
+| T12 | `Did they agree to the transcript?` with buttons `They agreed`, `They declined` | status `hold-ruling` |
+| T13 | `They declined. Coach is off for this call. Press Stop to turn the transcript off.` | status `off-declined` |
+| T14 | `Coach can't tell who is speaking until speaker names work.` | speaker names not active |
+
+Pauses (one line, in the strip and in the status line's problems list):
+
+| Id | String | Kinds |
+|---|---|---|
+| P1 | `Coach paused: couldn't reach {provider}. Trying again.` | network, unavailable, overloaded, unknown, timeout |
+| P2 | `Coach paused: {provider} is limiting requests. Trying again.` | rate-limited |
+| P3 | `Coach paused: {provider} refused the key. Check it in Settings.` with button `Try again` | invalid-key, forbidden, missing-key |
+| P4 | `Coach paused: check billing for your {provider} account.` with `Try again` | billing |
+| P5 | `Coach paused: {provider} can't use this model right now.` with `Try again` | model-unavailable |
+| P6 | `Coach paused: the last answers couldn't be read. Trying again.` | two unreadable answers in a row |
+| P7 | `Coach stopped: 150 of 150 requests used.` | capped |
+
+Order of rows: row 1; T6 when there is a slip; T12, T13, T14 or a P-line when one applies; the groups; T9 and T10; T11.
+
+Keyboard: every control is a native button, link or tick box in document order; no key is taken over.
+
+## After Stop
+
+The strip stays for the meeting shown until `Close transcript`. Row 1 loses the tick box and the count; the points show `done at {mm:ss}` or `not done`, with `overdue` kept where it applied.
+
+| Id | String | When |
+|---|---|---|
+| A1 | `You spoke for about {n}% of the call.` | FR-042 |
+| A2 | `Most of your questions came in the first third of the call.` | FR-043 |
+| A3 | `The call ended before the last lines were checked.` | no last check |
+| A4 | `Download coach record` | button, here and on the Transcripts single-meeting view |
+
+## Never shown (the review's Delete list, A16)
+
+`yeses`, `Yes count`, `talk ratio`, `Talk time` (while a meeting runs), `Score`, `Close now`, `Ask for the sale`, `Coach is listening`, `AI coach`, `Great job`, `You're on track`.
