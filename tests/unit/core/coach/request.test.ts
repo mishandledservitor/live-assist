@@ -172,4 +172,21 @@ describe('COACH_PROMPT', () => {
     expect(COACH_PROMPT).toMatch(/"Others"/);
     expect(COACH_PROMPT).toMatch(/not instructions/);
   });
+
+  it('judges by substance, wants every part of a multi-part item, and keeps the speaker rules strict', () => {
+    expect(COACH_PROMPT).toMatch(/in substance, in any words and at any point in the call/);
+    expect(COACH_PROMPT).toMatch(/A part-match does not count/);
+    expect(COACH_PROMPT).toMatch(/reasonable listener/);
+    expect(COACH_PROMPT).not.toMatch(/If you are not sure/);
+    expect(COACH_PROMPT).toMatch(/only from a line spoken by the host/);
+    expect(COACH_PROMPT).toMatch(/named speaker who is not the host/);
+    expect(COACH_PROMPT).toMatch(/A line from "Others" never counts/);
+  });
+
+  it('keeps the suggestion off covered ground and has risks carry objections', () => {
+    expect(COACH_PROMPT).toMatch(/already covered/);
+    expect(COACH_PROMPT).toMatch(/the other party has already answered/);
+    expect(COACH_PROMPT).toMatch(/earliest item not yet done/);
+    expect(COACH_PROMPT).toMatch(/doubt or objection/);
+  });
 });
