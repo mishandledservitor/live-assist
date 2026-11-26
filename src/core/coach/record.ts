@@ -219,10 +219,12 @@ export function mayRequest(
   if (!(record.confirmedAt > 0)) return refuse('unconfirmed');
   if (record.phase === 'ended' || (record.phase === 'closing' && !now.final)) return refuse('closed');
   if (record.switch !== 'on') return refuse('switch-off');
-  if (!now.settingOn) return refuse('setting-off');
-  if (!now.keyPresent) return refuse('no-key');
+  // The order of the data model's list: the meeting's own state first, then the setting, then the key. So with no key and the
+  // switch off or consent held at once, the switch or the hold is the reason given.
   if (record.consent.state === 'hold') return refuse('held');
   if (record.consent.state === 'declined') return refuse('declined');
+  if (!now.settingOn) return refuse('setting-off');
+  if (!now.keyPresent) return refuse('no-key');
   if (now.final) return { ok: true };
   if (record.inFlight) return refuse('in-flight');
   if (record.counts.readable >= (now.limit ?? READABLE_LIMIT)) return refuse('limit');

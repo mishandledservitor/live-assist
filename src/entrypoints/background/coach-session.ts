@@ -227,9 +227,10 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
       });
       const { provider } = may;
       if (entry.controller.signal.aborted) return { kind: 'aborted' };
-      // No provider for a key that the status read found: the key went. Not sent, and said so (never a failure).
-      if (!provider) return { kind: 'not-sent', why: 'no-key' };
       if (!may.ok) return { kind: 'not-sent', why: may.why };
+      // No provider for a key that the status read found: the key went. Not sent, and said so (never a failure). The record's
+      // own reasons come first (data-model.md order), so this is the reason only when nothing else refused.
+      if (!provider) return { kind: 'not-sent', why: 'no-key' };
       timer = timers.set(() => {
         if (entry.reason === null) entry.reason = 'timeout';
         entry.controller.abort();

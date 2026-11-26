@@ -307,6 +307,56 @@ describe('FR-062: every send is checked at the moment of sending', () => {
     });
   });
 
+  describe('with no key and Coach switched off or held at once, the switch or the hold is the reason (data-model order)', () => {
+    const hold = { state: 'hold', sinceMs: 25_000, hostLine: 'm1:mixed:6', answerLine: 'm1:mixed:7' } as const;
+
+    it('the last check, decided before it is sent: held', async () => {
+      const w = world();
+      seed(w, { consent: hold });
+      w.settings.keyPresent = false;
+      ended(w);
+      await sessionFor(w).finish(ID, w.matches());
+      expect(stored(w).unchecked).toEqual({ fromMs: 25_000, why: 'held' });
+    });
+
+    it('the last check, with the hold and the loss of the key both coming while the last look waits: held', async () => {
+      const w = world();
+      seed(w);
+      ended(w);
+      const real = w.store.update.bind(w.store);
+      let calls = 0;
+      w.store.update = (id, c) => {
+        calls += 1;
+        if (calls === 3) {
+          w.settings.keyPresent = false;
+          w.store.map.get(ID)!.consent = hold;
+        }
+        return real(id, c);
+      };
+      await sessionFor(w).finish(ID, w.matches());
+      expect(w.provider.requests).toHaveLength(0);
+      expect(stored(w).unchecked).toEqual({ fromMs: 25_000, why: 'held' });
+    });
+
+    it('the last check, with the switch turned off and the key lost while the last look waits: off', async () => {
+      const w = world();
+      seed(w);
+      ended(w);
+      const real = w.store.update.bind(w.store);
+      let calls = 0;
+      w.store.update = (id, c) => {
+        calls += 1;
+        if (calls === 3) {
+          w.settings.keyPresent = false;
+          Object.assign(w.store.map.get(ID)!, { switch: 'off', switchedOffAtMs: 41_000 });
+        }
+        return real(id, c);
+      };
+      await sessionFor(w).finish(ID, w.matches());
+      expect(stored(w).unchecked?.why).toBe('off');
+    });
+  });
+
   it('makes no request while consent is held, and none once it is declined', async () => {
     const w = world({ segments: HELD_CALL });
     seed(w);
