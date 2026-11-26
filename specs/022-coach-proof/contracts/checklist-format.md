@@ -40,6 +40,6 @@ Rules, each a refusal when broken:
 - Every pattern (consent and never-say) compiles as a JavaScript regular expression with the `i` and `u` flags.
 - No never-say pattern matches any approved line after normalisation. The error names the entry id and quotes the line.
 
-Matching (`never-say.ts`): a line is lower-cased, curly apostrophes become straight, number words up to ninety-nine become digits, white space is collapsed; the pattern is tested against that text. A match is reported once per entry per line.
+Matching (`never-say.ts`): a line is lower-cased, curly apostrophes become straight and white space is collapsed; the pattern is tested against that text and against the same text with number words up to ninety-nine turned into digits, and a match in either counts. A match is reported once per entry per line.
 
 An error text never repeats a line of a transcript; it may quote the checklist's own content.

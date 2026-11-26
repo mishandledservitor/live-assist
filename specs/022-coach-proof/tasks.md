@@ -15,12 +15,12 @@
 
 **Purpose**: what every story reads: the checklist, the lines, the lint boundary.
 
-- [ ] T003 [P] Write a failing case in tests/unit/lint/boundaries.test.ts: `src/core/coach/__probe__.ts` may not import `src/core/captions`, `chrome`, `fetch` or a chat SDK
-- [ ] T004 Add `src/core/coach/**` to the captions block in eslint.config.js (research R12)
-- [ ] T005 [P] Write failing tests in tests/unit/core/coach/checklist.test.ts: a valid file is returned whole; every refusal of contracts/checklist-format.md is reported, several at once; nothing is partly accepted
-- [ ] T006 Implement `parseChecklist` and the types in src/core/coach/checklist.ts (the approved-lines rule arrives with T014)
-- [ ] T007 [P] Write failing tests in tests/unit/core/coach/lines.test.ts: `speakerRole` for Meet's self label, a caption name, an override to the user's name, `Others` and a pending line; `settledLines` keeps only lines past the 10-second deadline and not pending, in transcript order; `lineRef` for a line and a split piece; the rendered line
-- [ ] T008 Implement src/core/coach/lines.ts (research R1-R3)
+- [X] T003 [P] Write a failing case in tests/unit/lint/boundaries.test.ts: `src/core/coach/__probe__.ts` may not import `src/core/captions`, `chrome`, `fetch` or a chat SDK
+- [X] T004 Add `src/core/coach/**` to the captions block in eslint.config.js (research R12)
+- [X] T005 [P] Write failing tests in tests/unit/core/coach/checklist.test.ts: a valid file is returned whole; every refusal of contracts/checklist-format.md is reported, several at once; nothing is partly accepted
+- [X] T006 Implement `parseChecklist` and the types in src/core/coach/checklist.ts (the approved-lines rule arrives with T014)
+- [X] T007 [P] Write failing tests in tests/unit/core/coach/lines.test.ts: `speakerRole` for Meet's self label, a caption name, an override to the user's name, `Others` and a pending line; `settledLines` keeps only lines past the 10-second deadline and not pending, in transcript order; `lineRef` for a line and a split piece; the rendered line
+- [X] T008 Implement src/core/coach/lines.ts (research R1-R3)
 
 **Checkpoint**: a checklist can be read and a meeting's settled lines listed with who spoke.
 
@@ -30,8 +30,8 @@
 
 **Independent Test**: tests/unit/core/coach/consent.test.ts passes with no model and no network.
 
-- [ ] T009 [P] [US3] Write failing tests in tests/unit/core/coach/consent.test.ts: waiting, asked, yes, no, unclear; "no problem" is a yes; yes and no together is unclear; an unidentified line is skipped; the host asking again resets; the host's ruling settles unclear; a host line never answers; a relabelled line changes the outcome on recomputation
-- [ ] T010 [US3] Implement src/core/coach/consent.ts (research R8)
+- [X] T009 [P] [US3] Write failing tests in tests/unit/core/coach/consent.test.ts: waiting, asked, yes, no, unclear; "no problem" is a yes; yes and no together is unclear; an unidentified line is skipped; the host asking again resets; the host's ruling settles unclear; a host line never answers; a relabelled line changes the outcome on recomputation
+- [X] T010 [US3] Implement src/core/coach/consent.ts (research R8)
 
 ## Phase 4: User Story 4 - A slip is caught without a model (Priority: P2)
 
@@ -39,10 +39,10 @@
 
 **Independent Test**: tests/unit/core/coach/numbers.test.ts and never-say.test.ts.
 
-- [ ] T011 [P] [US4] Write failing tests in tests/unit/core/coach/numbers.test.ts: units, teens, tens, "twenty one", "twenty-one", words inside other words untouched ("often", "someone")
-- [ ] T012 [US4] Implement src/core/coach/numbers.ts (research R6)
-- [ ] T013 [P] [US4] Write failing tests in tests/unit/core/coach/never-say.test.ts: a slip in digits and in words on a host line; none on the other party's or an unidentified line; the correct figure carried; once per entry per line; a described entry is never matched locally; and in checklist.test.ts: a pattern matching an approved line is a refusal naming both
-- [ ] T014 [US4] Implement src/core/coach/never-say.ts and the approved-lines rule in src/core/coach/checklist.ts (research R7)
+- [X] T011 [P] [US4] Write failing tests in tests/unit/core/coach/numbers.test.ts: units, teens, tens, "twenty one", "twenty-one", words inside other words untouched ("often", "someone")
+- [X] T012 [US4] Implement src/core/coach/numbers.ts (research R6)
+- [X] T013 [P] [US4] Write failing tests in tests/unit/core/coach/never-say.test.ts: a slip in digits and in words on a host line; none on the other party's or an unidentified line; the correct figure carried; once per entry per line; a described entry is never matched locally; and in checklist.test.ts: a pattern matching an approved line is a refusal naming both
+- [X] T014 [US4] Implement src/core/coach/never-say.ts and the approved-lines rule in src/core/coach/checklist.ts (research R7)
 
 ## Phase 5: User Story 2 - The coach is right about who said what (Priority: P1)
 

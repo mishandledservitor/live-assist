@@ -114,7 +114,8 @@ export default tseslint.config(
   },
   {
     // The core rules again (a later block replaces the rule, it does not add to it), plus the captions folder.
-    files: ['src/core/chat/**', 'src/core/speakers/**', 'src/core/transcript/**'],
+    // 022 (research R12): the coach sends lines to a model too, so it joins them.
+    files: ['src/core/chat/**', 'src/core/coach/**', 'src/core/speakers/**', 'src/core/transcript/**'],
     rules: { 'no-restricted-imports': ['error', { patterns: [...CORE_IMPORT_PATTERNS, CAPTIONS_IMPORT] }] },
   },
   {

@@ -14,7 +14,7 @@
 
 ## R3 Who spoke
 
-- **Decision**: `speakerRole(segment, meeting)` returns `host` when the display label is confirmed and is the user's own (Meet's self label without an override, or a label equal to the meeting's user name), `other` when it is confirmed and not the user's, `unknown` otherwise. It reads the label through `displayLabel`, as every consumer does.
+- **Decision**: `speakerRole(segment, meeting)` returns `host` when the display label is confirmed and is the user's own (Meet's self label, or a correction by hand to the meeting's user name), `other` when it is confirmed and not the user's, `unknown` otherwise. It reads the label through `displayLabel`, as every consumer does.
 - **Rationale**: FR-010; a guess is never a name (constitution II). A line corrected by hand to the user's name counts as the host's.
 
 ## R4 The coach's conversation
@@ -30,7 +30,7 @@
 
 ## R6 Figures spoken as words
 
-- **Decision**: before matching, the line is lower-cased and number words from zero to ninety-nine (with "twenty one" and "twenty-one") become digits; "a" or "one" before "hundred" is not handled. Patterns are written against the normalised text, so one pattern covers "14 days" and "fourteen days".
+- **Decision**: a pattern is tested against two forms of the line, and a match in either counts: the line lower-cased as spoken, and the same with number words from zero to ninety-nine (with "twenty one" and "twenty-one") turned into digits; hundreds are not handled. So one pattern written with digits covers "14 days" and "fourteen days", and a phrase such as "no one has ever" still matches although "one" is a number word.
 - **Rationale**: FR-007 with the smallest rule that covers refund windows, weeks and months; larger figures in a sales call are prices, which are spoken as digits by the transcription.
 
 ## R7 A pattern never fires on the approved script

@@ -1,0 +1,65 @@
+// Hand-built lines for the 022 coach tests. Every name and sentence here is invented.
+import type { Checklist } from '@/core/coach/checklist';
+import type { Meeting, TranscriptSegment } from '@/core/transcript/model';
+
+export const HOST = 'Dana Whitlock';
+export const LEAD = 'Orla Fennimore';
+export const MEETING: Pick<Meeting, 'userName' | 'speakerRenames'> = { userName: HOST, speakerRenames: {} };
+
+type Who = 'host' | 'lead' | 'others' | 'pending';
+
+/** A stored line as 002 leaves it: Meet's self label for the host, a caption name for the lead, "Others" otherwise. */
+export function seg(seq: number, who: Who, text: string, startMs: number, endMs = startMs + 2000): TranscriptSegment {
+  const named = who === 'host' || who === 'lead';
+  return {
+    id: `m1:mixed:${seq}`,
+    meetingId: 'm1',
+    stream: 'mixed',
+    seq,
+    startMs,
+    endMs,
+    text,
+    language: 'en',
+    speakerLabel: who === 'host' ? HOST : who === 'lead' ? LEAD : 'Others',
+    labelSource: named ? 'caption' : 'fallback',
+    captionName: who === 'host' ? 'You' : who === 'lead' ? LEAD : null,
+    captionSelf: who === 'host',
+    labelOverride: null,
+    textOverride: null,
+    words: [],
+    timing: 'estimated',
+    sessionId: 's1',
+    createdAt: 0,
+    schemaVersion: 2,
+    ...(who === 'pending' ? { labelPending: true } : {}),
+  };
+}
+
+export const RAW_CHECKLIST = {
+  version: 1,
+  name: 'Kite club sales call',
+  items: [
+    {
+      id: 'notice',
+      label: 'Transcript notice',
+      who: 'host',
+      description: 'The host says the call is transcribed and read by AI and asks if that is okay.',
+      group: 'Opening',
+      mustHit: true,
+    },
+    { id: 'plan-yes', label: 'Yes to the plan', who: 'other', description: 'The other party agrees to the plan.' },
+    { id: 'price', label: 'Price as written', who: 'host', description: 'The host states the price as written.' },
+  ],
+  consent: { item: 'notice', host: ['transcrib', '\\bai\\b', '\\bok(ay)?\\b|all right|alright'] },
+  neverSay: [
+    {
+      id: 'refund-window',
+      label: 'Refund window',
+      pattern: '\\b(?!30\\b)\\d+[- ]days?\\b[^.?!]*\\brefund|\\brefund[^.?!]*\\b(?!30\\b)\\d+[- ]days?\\b',
+      correct: '30 days from the first payment',
+    },
+    { id: 'trial', label: 'The word "trial"', pattern: '\\btrial\\b' },
+    { id: 'member-name', label: "A member's name", description: 'The host names another member.' },
+  ],
+  approvedLines: ["If you're not happy within 30 days of your first payment, we refund it in full."],
+} as const;

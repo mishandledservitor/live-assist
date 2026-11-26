@@ -175,3 +175,33 @@ describe('lint boundary: who may import src/core/captions', () => {
     }
   });
 });
+
+// 022 (research R12, decision 72): the coach is platform-free core, and what it sends to a model never includes
+// Meet's kept captions.
+describe('lint boundary: src/core/coach', () => {
+  const probe = 'src/core/coach/__probe__.ts';
+
+  it.each([
+    'import * as captions from "../captions/model";\nexport const c = captions;\n',
+    'import * as captions from "@/core/captions/model";\nexport const c = captions;\n',
+    'import Anthropic from "@anthropic-ai/sdk";\nexport const a = Anthropic;\n',
+    'import * as factory from "../../providers/chat/factory";\nexport const f = factory;\n',
+  ])('may not import: %s', async (code) => {
+    expect(await ruleIds(probe, code)).toContain('no-restricted-imports');
+  });
+
+  it.each([
+    ['chrome', 'export const id = chrome.runtime.id;\n'],
+    ['fetch', 'export const p = fetch("https://example.invalid");\n'],
+    ['WebSocket', 'export const s = new WebSocket("wss://example.invalid");\n'],
+    ['document', 'export const d = document.title;\n'],
+  ])('may not use %s', async (_name, code) => {
+    expect(await ruleIds(probe, code)).toContain('no-restricted-globals');
+  });
+
+  it('may import the transcript model and the chat contract', async () => {
+    const code =
+      'import type { TranscriptSegment } from "../transcript/model";\nimport type { ChatRequest } from "../chat/provider";\nexport type T = [TranscriptSegment, ChatRequest];\n';
+    expect(await ruleIds(probe, code)).toEqual([]);
+  });
+});
