@@ -61,7 +61,7 @@ const COACH_PATTERN_IMPORTS = [
   },
   {
     group: ['**/coach/import'],
-    importNames: ['stressCheck'],
+    importNames: ['stressCheck', 'createCheckWorker'],
     message: 'stressCheck runs checklist patterns: only the side panel import worker may call it (023 R11).',
   },
 ];

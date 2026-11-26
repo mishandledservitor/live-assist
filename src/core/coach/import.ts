@@ -95,9 +95,10 @@ export function stressCheck(checklist: Checklist, hooks: StressHooks = {}): stri
   const inputs = [...STRESS_INPUTS, ...checklist.approvedLines.map((line) => repeatTo(`${line} `, '!'))];
 
   const time = (entry: string, source: string) => {
-    hooks.onStart?.(entry);
     const pattern = compilePattern(source);
     for (const input of inputs) {
+      // Announced before each input, so the panel can time every pair of pattern and input alone.
+      hooks.onStart?.(entry);
       const started = now();
       patternMatches(pattern, input);
       if (now() - started > STRESS_LIMIT_MS) {
@@ -111,11 +112,38 @@ export function stressCheck(checklist: Checklist, hooks: StressHooks = {}): stri
     if (entry.kind !== 'pattern') continue;
     time(entry.id, entry.pattern);
     // The approved-lines rule runs this entry's pattern over each approved line, so it is announced under the same id.
+    hooks.onStart?.(entry.id);
     errors.push(...approvedLineClashes({ neverSay: [entry], approvedLines: checklist.approvedLines }));
   }
   if (hooks.includeConsent && checklist.consent) {
-    hooks.onStart?.('consent');
     checklist.consent.host.forEach((source, i) => time(`consent: host[${i}]`, source));
   }
   return errors;
+}
+
+/** What the panel sends its import worker. */
+export interface CheckRequest {
+  type: 'check';
+  fileName: string;
+  text: string;
+}
+
+/** What the worker sends back: the entry about to run (before every input), then the result. */
+export type CheckEvent = { type: 'started'; entry: string } | { type: 'done'; result: ImportCheck };
+
+/**
+ * The whole behaviour of the side panel's import worker, free of any worker API so the worker file is three lines and a
+ * test can drive it: the limits and the format's rules, then every pattern on the stress inputs and the approved-lines
+ * rule, each entry announced before it runs (023 T033).
+ */
+export function createCheckWorker(post: (event: CheckEvent) => void): (request: CheckRequest) => void {
+  return ({ fileName, text }) => {
+    const limits = importLimits(fileName, text);
+    if (!limits.ok) return post({ type: 'done', result: limits });
+    const errors = stressCheck(limits.checklist, {
+      onStart: (entry) => post({ type: 'started', entry }),
+      includeConsent: true,
+    });
+    post({ type: 'done', result: errors.length > 0 ? { ok: false, errors } : limits });
+  };
 }

@@ -219,6 +219,8 @@ describe('lint boundary: running a checklist pattern', () => {
     'import { compileMatchers } from "@/core/coach/match";\nexport const m = compileMatchers;\n',
     'import * as match from "../../core/coach/match";\nexport const m = match;\n',
     'import { stressCheck } from "@/core/coach/import";\nexport const s = stressCheck;\n',
+    // 023 T033: the import worker's whole behaviour runs the stress check, so it is as forbidden as stressCheck itself.
+    'import { createCheckWorker } from "@/core/coach/import";\nexport const s = createCheckWorker;\n',
   ];
   const ALLOWED_IMPORTS = [
     'import { parseChecklistShape } from "@/core/coach/checklist";\nexport const p = parseChecklistShape;\n',

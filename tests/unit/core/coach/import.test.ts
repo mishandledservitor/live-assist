@@ -157,7 +157,9 @@ describe('stressCheck', () => {
     const started: string[] = [];
     const errors = stressCheck(parsed(), { onStart: (id) => started.push(id) });
     expect(errors).toEqual([]);
-    expect(started).toEqual(['refund-window', 'trial']);
+    // Before each stress input, so the panel can time every pair alone.
+    expect([...new Set(started)]).toEqual(['refund-window', 'trial']);
+    expect(started.filter((e) => e === 'trial').length).toBeGreaterThanOrEqual(STRESS_INPUTS.length);
   });
 
   it('names an entry that is slower than the limit on an input, using the clock it is given', () => {
@@ -182,9 +184,9 @@ describe('stressCheck', () => {
   it('checks the consent patterns too', () => {
     const started: string[] = [];
     stressCheck(parsed(), { onStart: (id) => started.push(id) });
-    expect(started).not.toContain('consent');
+    expect(started.some((e) => e.startsWith('consent'))).toBe(false);
     const withConsent: string[] = [];
     stressCheck(parsed(), { onStart: (id) => withConsent.push(id), includeConsent: true });
-    expect(withConsent).toContain('consent');
+    expect(withConsent.some((e) => e.startsWith('consent'))).toBe(true);
   });
 });
