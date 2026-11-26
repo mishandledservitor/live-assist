@@ -48,6 +48,8 @@ export function useCoach(
   // one. `source` is the port view it was held beside, so a new port view replaces a reply. Only shown for its meeting.
   const [held, setHeld] = useState<{ view: CoachView; source: CoachView | null } | null>(null);
   if (fromPort !== null && held?.source !== fromPort) setHeld({ view: fromPort, source: fromPort });
+  // The port now gives no view for this meeting (a snapshot without one, as useLive reads it): what it gave before goes.
+  else if (running && fromPort === null && held?.source != null) setHeld(null);
   const view = api && held !== null && held.view.meetingId === meetingId ? held.view : null;
 
   // A stored meeting, or one that has just stopped here: read the record, but only for a meeting that has one. Asking the

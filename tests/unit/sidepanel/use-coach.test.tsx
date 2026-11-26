@@ -61,6 +61,16 @@ describe('useCoach: a running meeting', () => {
     expect(result.current.view?.answered).toBe(2);
   });
 
+  it('a snapshot with no coach view takes the held view away, as it does in useLive', () => {
+    const { api } = fakeCoachApi();
+    const { result, rerender } = renderHook((p: Input) => useCoach(api, p), {
+      initialProps: runningInput({ coach: coachViewFixture({ answered: 3 }) }),
+    });
+    expect(result.current.view?.answered).toBe(3);
+    rerender(runningInput({ coach: null }));
+    expect(result.current.view).toBeNull();
+  });
+
   it('sends a command over the live port and leaves the view to arrive there', async () => {
     const { api } = fakeCoachApi();
     const view = coachViewFixture();
