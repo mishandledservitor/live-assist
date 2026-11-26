@@ -512,16 +512,41 @@ describe('offscreen host with Coach', () => {
     }
   });
 
-  it('a coach command for a meeting without Coach goes nowhere', async () => {
+  it('a coach command is never dropped: with no clock for the running meeting it still goes to the service worker, and the view it answers goes to every panel', async () => {
     vi.useFakeTimers();
     try {
-      const { host, sentToWorker } = coachSetup();
+      // The clock of an earlier meeting is gone (this one began without Coach), but a panel still showing that earlier
+      // meeting posted its command on the live port, and that post counted as sent.
+      const earlier = { ...VIEW, meetingId: 'm0', status: 'ended' };
+      const { host, sentToWorker } = coachSetup(() => Promise.resolve(earlier));
+      await beginWith(host, undefined);
+      const a = port();
+      host.onConnect(a.p);
+      a.fromPanel({ type: 'coach/doubt', meetingId: 'm0', key: 'k', dealtWith: true });
+      await vi.advanceTimersByTimeAsync(5);
+      expect(sentToWorker).toEqual([{ type: 'coach/doubt', meetingId: 'm0', key: 'k', dealtWith: true }]);
+      await vi.waitFor(() =>
+        expect(a.posted.filter((e) => e.type === 'live/coach')).toEqual([
+          { type: 'live/coach', meetingId: 'm0', view: earlier },
+        ]),
+      );
+      await send(host, { type: 'offscreen/end', reason: 'user-stop' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a coach command for a meeting without a record is sent on and nothing comes back for the panels', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, sentToWorker } = coachSetup(() => Promise.resolve(null));
       await beginWith(host, undefined);
       const a = port();
       host.onConnect(a.p);
       a.fromPanel({ type: 'coach/set', meetingId: 'm1', on: false });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(sentToWorker).toEqual([]);
+      await vi.advanceTimersByTimeAsync(5);
+      expect(sentToWorker).toEqual([{ type: 'coach/set', meetingId: 'm1', on: false }]);
+      expect(a.posted.filter((e) => e.type === 'live/coach')).toEqual([]);
       await send(host, { type: 'offscreen/end', reason: 'user-stop' });
     } finally {
       vi.useRealTimers();

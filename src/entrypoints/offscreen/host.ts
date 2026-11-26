@@ -196,13 +196,23 @@ export function createOffscreenHost(deps: HostDeps) {
     return runtime?.snapshot() ?? { meeting: null, segments: [], partials: [], status: initialStatus() };
   }
 
-  /** A panel's coach command on the live port: to the service worker, and its reply to every panel (FR-015, the two-panel rule). */
+  /**
+   * A panel's coach command on the live port: to the service worker, and its reply to every panel (FR-015, the two-panel
+   * rule). The panel counted the post as sent and will not send it again, so the command goes to the worker even when this
+   * document has no clock for the meeting (a meeting that began without Coach, a panel still showing an earlier one): the
+   * record, not this document, says whether the command applies. Only with no worker to send to is there nothing to do.
+   */
   function relayCoachCommand(command: Command): void {
+    if (!deps.coach || !RELAYED_COACH_COMMANDS.includes(command.type)) return;
     const beat = coachBeat;
-    if (!beat || !deps.coach || !RELAYED_COACH_COMMANDS.includes(command.type)) return;
     void deps.coach
       .send(command)
-      .then((reply) => beat.relay(parseCoachView(reply)))
+      .then((reply) => {
+        const view = parseCoachView(reply);
+        if (!view) return;
+        if (beat) beat.relay(view);
+        else broadcast({ type: 'live/coach', meetingId: view.meetingId, view });
+      })
       .catch(() => undefined);
   }
 
