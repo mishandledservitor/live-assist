@@ -57,6 +57,8 @@ export interface CoachSessionDeps {
   timers?: { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void };
   /** Whether this meeting is the one running now: a running record is never closed for the worker having restarted. */
   isRunning: (meetingId: string) => Promise<boolean>;
+  /** Whether this meeting's Start is under way with Coach: its record is not written yet, which is not a meeting that is over. */
+  isStarting?: (meetingId: string) => boolean;
   /** The time the last check is allowed, when it is not LAST_CHECK_LIMIT_MS: only the e2e build sets it. */
   lastCheckLimitMs?: () => Promise<number>;
   /** The time a line takes to settle, when it is not the 10 seconds: only the e2e build sets it (research R13). */
@@ -327,7 +329,7 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
     } catch {
       return { view: null, stop: false };
     }
-    if (!record) return { view: null, stop: true };
+    if (!record) return { view: null, stop: !deps.isStarting?.(meetingId) };
     return { view: await viewOf(meetingId), stop: record.phase !== 'running' || record.consent.state === 'declined' };
   }
 
@@ -339,7 +341,8 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
     let meeting: Meeting | undefined;
     try {
       const first = await deps.records.get(meetingId);
-      if (!first) return { view: null, stop: true };
+      // No record yet for a meeting whose Start is still under way: this beat is skipped and the clock goes on.
+      if (!first) return { view: null, stop: !deps.isStarting?.(meetingId) };
       before = first;
       if (first.phase !== 'running') {
         await closeStale(meetingId);

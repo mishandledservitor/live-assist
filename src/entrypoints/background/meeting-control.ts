@@ -217,6 +217,13 @@ export function createMeetingControl(
     lingerTimer = null;
   };
 
+  /**
+   * 023: the meeting whose Start is between "the offscreen document was asked to begin" and "the meeting is remembered", with
+   * Coach. Its clock can send a beat, and a panel a coach/view, before its record exists or before the meeting is the active
+   * one; neither is then a meeting that is over (FR-051, FR-062). In memory only: a worker that stopped mid-Start has none.
+   */
+  let coachStarting: string | null = null;
+
   /** Serialises start/stop/tab events so two of them never interleave. */
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -268,59 +275,65 @@ export function createMeetingControl(
     const meetingId = crypto.randomUUID();
     // 023 FR-051: a coach record that is not closed belongs to a meeting that is not this one. Nothing is sent.
     await hooks.coach?.session.closeOpen().catch(() => undefined);
-    let reply: BeginResult | undefined;
+    coachStarting = coach && plan ? meetingId : null;
     try {
-      await ensureOffscreen();
-      reply = await chrome.runtime.sendMessage<unknown, BeginResult>({
-        type: 'offscreen/begin',
+      let reply: BeginResult | undefined;
+      try {
+        await ensureOffscreen();
+        reply = await chrome.runtime.sendMessage<unknown, BeginResult>({
+          type: 'offscreen/begin',
+          meetingId,
+          tabStreamId,
+          language,
+          keyterms: planKeyterms(settings.keyterms).send,
+          userName: settings.userName.trim(),
+          source: await sourceOf(tab),
+          // 002 FR-022: the offscreen document cannot read chrome.storage.
+          speakerNameMappings: settings.speakerNameMappings,
+          // Design decision 41: clean transcript, on by default.
+          cleanTranscript: settings.cleanTranscript,
+          // 023: pattern sources and timing only; the offscreen document cannot read storage and never sees a key.
+          ...(plan ? { coach: { patterns: patternSources(plan.checklist.checklist), timing: plan.timing } } : {}),
+        });
+      } catch {
+        reply = undefined;
+      }
+      if (!reply?.ok) {
+        await closeOffscreen().catch(() => undefined);
+        return { ok: false, error: 'offscreen-failed' };
+      }
+      const bridged = tab.url !== undefined && isMeetCallUrl(tab.url);
+      // 023 FR-039: the record is written only now that the meeting exists and began; a failure leaves a meeting without Coach.
+      let coached = false;
+      if (coach && plan && hooks.coach)
+        coached = await hooks.coach.records
+          .create(
+            newRecord({
+              meetingId,
+              checklist: plan.checklist.checklist,
+              provider: settings.coach.provider,
+              model: coachDefaultModel(settings.coach.provider),
+              confirmedAt: coach.confirmedAt,
+            }),
+          )
+          .catch(() => false);
+      await setActive({
         meetingId,
-        tabStreamId,
-        language,
-        keyterms: planKeyterms(settings.keyterms).send,
-        userName: settings.userName.trim(),
-        source: await sourceOf(tab),
-        // 002 FR-022: the offscreen document cannot read chrome.storage.
-        speakerNameMappings: settings.speakerNameMappings,
-        // Design decision 41: clean transcript, on by default.
-        cleanTranscript: settings.cleanTranscript,
-        // 023: pattern sources and timing only; the offscreen document cannot read storage and never sees a key.
-        ...(plan ? { coach: { patterns: patternSources(plan.checklist.checklist), timing: plan.timing } } : {}),
+        tabId,
+        title: tab.title ?? '',
+        origin: originOf(tab.url),
+        bridged,
+        ...(coached ? { coach: true } : {}),
       });
-    } catch {
-      reply = undefined;
+      // 002 FR-028: the page is told whether to leave Meet's captions visible; the offscreen document is not.
+      if (bridged)
+        await tellMeetPage(tabId, { type: 'meet/attach', meetingId, showCaptions: settings.showMeetCaptions });
+      // 008: pending notes become this meeting's; on failure they stay pending (visible beside Start after Stop).
+      await hooks.afterStart?.(meetingId).catch(() => undefined);
+      return { ok: true, meetingId };
+    } finally {
+      if (coachStarting === meetingId) coachStarting = null;
     }
-    if (!reply?.ok) {
-      await closeOffscreen().catch(() => undefined);
-      return { ok: false, error: 'offscreen-failed' };
-    }
-    const bridged = tab.url !== undefined && isMeetCallUrl(tab.url);
-    // 023 FR-039: the record is written only now that the meeting exists and began; a failure leaves a meeting without Coach.
-    let coached = false;
-    if (coach && plan && hooks.coach)
-      coached = await hooks.coach.records
-        .create(
-          newRecord({
-            meetingId,
-            checklist: plan.checklist.checklist,
-            provider: settings.coach.provider,
-            model: coachDefaultModel(settings.coach.provider),
-            confirmedAt: coach.confirmedAt,
-          }),
-        )
-        .catch(() => false);
-    await setActive({
-      meetingId,
-      tabId,
-      title: tab.title ?? '',
-      origin: originOf(tab.url),
-      bridged,
-      ...(coached ? { coach: true } : {}),
-    });
-    // 002 FR-028: the page is told whether to leave Meet's captions visible; the offscreen document is not.
-    if (bridged) await tellMeetPage(tabId, { type: 'meet/attach', meetingId, showCaptions: settings.showMeetCaptions });
-    // 008: pending notes become this meeting's; on failure they stay pending (visible beside Start after Stop).
-    await hooks.afterStart?.(meetingId).catch(() => undefined);
-    return { ok: true, meetingId };
   }
 
   async function end(reason: EndReason): Promise<StopResult> {
@@ -385,6 +398,8 @@ export function createMeetingControl(
       serial(() => start(tabId, language, coach)),
     /** The running meeting's id, or null. A running meeting's coach record is never closed for the worker restarting. */
     activeMeetingId: async () => (await getActive())?.meetingId ?? null,
+    /** 023: this meeting's Start is under way with Coach (see `coachStarting`). */
+    coachStarting: (meetingId: string) => coachStarting === meetingId,
     stop: () => serial(() => end('user-stop')),
     onTabRemoved: (tabId: number) => serial(() => endIfCaptured(tabId, 'tab-closed')),
     onTabUpdated: (tabId: number, url: string | undefined) => {

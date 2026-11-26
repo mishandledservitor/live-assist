@@ -37,6 +37,8 @@ let fetchSpy: ReturnType<typeof vi.fn>;
 let db: LiveAssistDb;
 /** Called as the fake offscreen document handles offscreen/begin: what the coach record looked like at that moment. */
 let recordAtBegin: CoachRecord | null | undefined;
+/** Runs as the fake offscreen document answers `offscreen/begin`: what the real one's clock could send from then on. */
+let duringBegin: ((meetingId: string) => void) | null;
 
 const ready = () => {
   local.data.set(SETTINGS_KEY, {
@@ -65,6 +67,7 @@ beforeEach(async () => {
   offscreenReply = { ok: true };
   endReply = { ok: true };
   recordAtBegin = undefined;
+  duringBegin = null;
   tabs = {
     [MEET_TAB]: { id: MEET_TAB, url: 'https://meet.google.com/abc-defg-hij', title: 'Standup' },
     10: { id: 10, url: 'https://example.com/call', title: 'Other site' },
@@ -117,6 +120,7 @@ beforeEach(async () => {
             await new MeetingRepo(db).createMeeting(
               storedMeeting({ id: message.meetingId!, endedAt: null, endReason: null }),
             );
+          duringBegin?.(message.meetingId!);
           return offscreenReply;
         }
         return message.type === 'offscreen/end' ? endReply : { ok: true };
@@ -305,6 +309,66 @@ describe('Start with Coach', () => {
     await db.put('coachRecords', storedCoachRecord('crashed', { phase: 'running' }));
     expect(await start(10, { confirmedAt: 5 })).toMatchObject({ ok: false });
     expect((await records())[0]?.phase).toBe('running');
+  });
+});
+
+describe('the gap at Start (FR-039, FR-051, FR-062)', () => {
+  const beatFor = (meetingId: string) => send({ type: 'coach/beat', meetingId, matches: NO_MATCHES }, OFFSCREEN);
+
+  it('a beat that arrives before the record is written is skipped, not told to stop for good', async () => {
+    ready();
+    const early: { reply?: Promise<unknown> } = {};
+    duringBegin = (meetingId) => void (early.reply = beatFor(meetingId));
+    const { meetingId } = (await start(MEET_TAB, { confirmedAt: 5 })) as { meetingId: string };
+    expect(await early.reply).toEqual({ view: null, stop: false });
+    // The record is there once Start has answered, and the clock's next beat is served.
+    expect(await beatFor(meetingId)).toMatchObject({ stop: false, view: { meetingId } });
+  });
+
+  it('a coach/view between the record being written and the meeting being remembered does not close it as interrupted', async () => {
+    ready();
+    let during: unknown;
+    const set = session.set.bind(session);
+    session.set = async (items: Record<string, unknown>) => {
+      const active = items.activeMeeting as { meetingId: string } | undefined;
+      if (active) during = await send({ type: 'coach/view', meetingId: active.meetingId });
+      return set(items);
+    };
+    const { meetingId } = (await start(MEET_TAB, { confirmedAt: 5 })) as { meetingId: string };
+    expect(during).toMatchObject({ meetingId, status: 'on' });
+    const [record] = await records();
+    expect(record).toMatchObject({ meetingId, phase: 'running', unchecked: null });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('a beat between the record being written and the meeting being remembered is served, not closed', async () => {
+    ready();
+    let during: unknown;
+    const set = session.set.bind(session);
+    session.set = async (items: Record<string, unknown>) => {
+      const active = items.activeMeeting as { meetingId: string } | undefined;
+      if (active) during = await beatFor(active.meetingId);
+      return set(items);
+    };
+    const { meetingId } = (await start(MEET_TAB, { confirmedAt: 5 })) as { meetingId: string };
+    expect(during).toMatchObject({ stop: false, view: { meetingId } });
+    expect((await records())[0]).toMatchObject({ phase: 'running' });
+  });
+
+  it('a start that fails leaves no record, whatever reached the service worker meanwhile, and a later beat is told to stop', async () => {
+    ready();
+    offscreenReply = { ok: false, message: 'getUserMedia failed' };
+    duringBegin = (meetingId) => void beatFor(meetingId);
+    expect(await start(MEET_TAB, { confirmedAt: 5 })).toEqual({ ok: false, error: 'offscreen-failed' });
+    expect(await records()).toEqual([]);
+    expect(await beatFor('someone-else')).toEqual({ view: null, stop: true });
+  });
+
+  it('once Start has finished a meeting with no record is not a starting one: its beat stops', async () => {
+    ready();
+    const { meetingId } = (await start(MEET_TAB, { confirmedAt: 5 })) as { meetingId: string };
+    await db.delete('coachRecords', meetingId);
+    expect(await beatFor(meetingId)).toEqual({ view: null, stop: true });
   });
 });
 

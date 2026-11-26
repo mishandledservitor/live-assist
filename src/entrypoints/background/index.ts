@@ -174,7 +174,8 @@ export default defineBackground(() => {
     },
     now: () => Date.now(),
     logger: coachLogger,
-    isRunning: async (id) => (await meetings.activeMeetingId()) === id,
+    isRunning: async (id) => (await meetings.activeMeetingId()) === id || meetings.coachStarting(id),
+    isStarting: (id) => meetings.coachStarting(id),
     // e2e builds only: the test's own settle time and last-check limit (research R13). Production uses the constants.
     ...(import.meta.env.MODE === 'e2e'
       ? {
