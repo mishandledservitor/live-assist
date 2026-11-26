@@ -499,7 +499,8 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
             }),
           );
           lastCheck = after > before;
-          why = lastCheck ? null : 'failed';
+          // An abandoned request is never a failure (FR-061): its lines stay unchecked, and the call was not read to its end.
+          why = lastCheck ? null : outcome.kind === 'aborted' ? 'interrupted' : 'failed';
           log('last check', record, await deps.records.get(meetingId), outcome, deps.now() - startedAt);
         }
       }

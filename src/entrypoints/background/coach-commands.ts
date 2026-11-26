@@ -80,7 +80,7 @@ export function createCoachCommands(deps: CoachCommandsDeps): CoachCommands {
           : null;
       }
       case 'coach/set': {
-        const { view } = await act(command.meetingId, false, (record, nowMs) =>
+        const { view, applied } = await act(command.meetingId, false, (record, nowMs) =>
           command.on
             ? record.switch === 'off' && record.consent.state !== 'declined'
               ? commandChange(() => ({ switch: 'on' }))
@@ -90,7 +90,9 @@ export function createCoachCommands(deps: CoachCommandsDeps): CoachCommands {
                 commandChange(() => ({ switch: 'off', switchedOffAtMs: nowMs, inFlight: null }))
               : null,
         );
-        if (!command.on) deps.session.abandon(command.meetingId);
+        // Only a command that switched Coach off aborts the request: one that changed nothing (the meeting is closing,
+        // Coach was already off) leaves the request, such as the last check, alone (FR-061).
+        if (!command.on && applied) deps.session.abandon(command.meetingId);
         return view;
       }
       case 'coach/ruling':

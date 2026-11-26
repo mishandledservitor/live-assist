@@ -381,7 +381,8 @@ describe('a command that lands as Stop runs (FR-060, contracts: the table of com
   const HOLD = { state: 'hold', sinceMs: 30_000, hostLine: 'm1:mixed:6', answerLine: 'm1:mixed:7' } as const;
 
   it.each(['closing', 'ended'] as const)('coach/set off writes nothing onto a %s record', async (phase) => {
-    const { w, before } = await landsDuringStop({}, phase, setCmd(false));
+    const { w, before, abandoned } = await landsDuringStop({}, phase, setCmd(false));
+    expect(abandoned).toBe(0);
     expect(JSON.stringify(stored(w))).toBe(before);
     expect(stored(w).switch).toBe('on');
     expect(stored(w).switchedOffAtMs).toBeNull();
@@ -407,5 +408,47 @@ describe('a command that lands as Stop runs (FR-060, contracts: the table of com
     });
     expect(JSON.stringify(stored(w))).toBe(before);
     expect(stored(w).hostRuling).toBeNull();
+  });
+});
+
+describe('coach/set off during the Stop flow (FR-061)', () => {
+  it('does not abort the last check, which is then recorded as made and not as failed', async () => {
+    const w = world();
+    seed(w);
+    const gate = deferred<string>();
+    w.provider.then({ kind: 'gate', gate: gate.promise });
+    const c = commandsFor(w);
+    endMeeting(w);
+    const finishing = c.session.finish(ID, w.matches());
+    await flush();
+    expect(stored(w)).toMatchObject({ phase: 'closing' });
+    expect(w.provider.requests).toHaveLength(1);
+    await run(c, setCmd(false));
+    expect(w.provider.signals[0]?.aborted).toBe(false);
+    gate.resolve(answerText());
+    await finishing;
+    const record = stored(w);
+    expect(record).toMatchObject({ phase: 'ended', switch: 'on', unchecked: null });
+    expect(record.final?.lastCheck).toBe(true);
+    expect(record.counts).toMatchObject({ failures: 0, readable: 1 });
+  });
+
+  it('abandons nothing when the command changed nothing, such as Coach switched off twice', async () => {
+    const w = world();
+    seed(w, { switch: 'off', switchedOffAtMs: 20_000 });
+    const base = coachSession(w);
+    let abandoned = 0;
+    const commands = createCoachCommands({
+      session: { closeStale: base.closeStale, view: base.view, abandon: () => void (abandoned += 1) },
+      records: w.store,
+      checklists: new CoachChecklistStore(new FakeStorageArea()),
+      meetings: { getMeeting: () => Promise.resolve(structuredClone(w.meeting)) },
+      now: w.now,
+    });
+    await commands.handle(setCmd(false));
+    expect(abandoned).toBe(0);
+    await commands.handle(setCmd(true));
+    await commands.handle(setCmd(false));
+    expect(abandoned).toBe(1);
   });
 });

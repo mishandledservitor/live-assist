@@ -943,3 +943,23 @@ describe('the window before a request leaves (FR-062, FR-061)', () => {
     expect(stored(w)).toMatchObject({ phase: 'ended', unchecked: { why: 'held' } });
   });
 });
+
+describe('an abandoned last check is not a failed one (FR-061)', () => {
+  it('is closed as interrupted, with no failure counted and nothing scheduled', async () => {
+    const w = world();
+    seed(w);
+    w.provider.then({ kind: 'hang' });
+    const session = sessionFor(w);
+    ended(w);
+    const finishing = session.finish(ID, w.matches());
+    await flush();
+    expect(w.provider.requests).toHaveLength(1);
+    session.abandon(ID);
+    await finishing;
+    const record = stored(w);
+    expect(w.provider.signals[0]?.aborted).toBe(true);
+    expect(record).toMatchObject({ phase: 'ended', unchecked: { why: 'interrupted' } });
+    expect(record.counts).toMatchObject({ failures: 0, readable: 0 });
+    expect(record.run).toMatchObject({ notReadable: 0, nextTryAtMs: null });
+  });
+});
