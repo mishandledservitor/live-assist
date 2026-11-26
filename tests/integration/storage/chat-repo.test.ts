@@ -86,7 +86,7 @@ async function createV1(): Promise<void> {
 }
 
 describe('schema v2 upgrade', () => {
-  it('is version 4 (008 added meetingContexts, 013 captionTurns)', () => expect(DB_VERSION).toBe(4));
+  it('is version 5 (008 added meetingContexts, 013 captionTurns, 023 coachRecords)', () => expect(DB_VERSION).toBe(5));
 
   it('upgrades a v1 database: meetings and segments kept, chatTurns created with its indexes', async () => {
     await createV1();
@@ -97,6 +97,7 @@ describe('schema v2 upgrade', () => {
     expect([...db.objectStoreNames].sort()).toEqual([
       'captionTurns',
       'chatTurns',
+      'coachRecords',
       'meetingContexts',
       'meetings',
       'segments',
@@ -113,6 +114,7 @@ describe('schema v2 upgrade', () => {
     expect([...db.objectStoreNames].sort()).toEqual([
       'captionTurns',
       'chatTurns',
+      'coachRecords',
       'meetingContexts',
       'meetings',
       'segments',

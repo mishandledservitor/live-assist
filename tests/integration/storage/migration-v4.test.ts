@@ -104,16 +104,18 @@ async function seedV3(): Promise<void> {
 const byKey = (key: string) => (a: object, b: object) =>
   String((a as Record<string, unknown>)[key]).localeCompare(String((b as Record<string, unknown>)[key]));
 
-describe('IndexedDB version 4 (013)', () => {
-  it('is version 4', () => expect(DB_VERSION).toBe(4));
+describe('IndexedDB version 4 (013), as the current version still makes it', () => {
+  // 023 moved the version to 5; the upgrade from 3 now ends there, and the 013 store is still what 013 made it.
+  it('is at least version 4', () => expect(DB_VERSION).toBeGreaterThanOrEqual(4));
 
   it('upgrades a version-3 database: an empty captionTurns store, every earlier record as it was', async () => {
     await seedV3();
     const db = await openLiveAssistDb(name);
-    expect(db.version).toBe(4);
+    expect(db.version).toBe(DB_VERSION);
     expect([...db.objectStoreNames].sort()).toEqual([
       'captionTurns',
       'chatTurns',
+      'coachRecords',
       'meetingContexts',
       'meetings',
       'segments',
@@ -138,11 +140,12 @@ describe('IndexedDB version 4 (013)', () => {
     db.close();
   });
 
-  it('creates all five stores on a fresh database', async () => {
+  it('creates every store on a fresh database', async () => {
     const db = await openLiveAssistDb(name);
     expect([...db.objectStoreNames].sort()).toEqual([
       'captionTurns',
       'chatTurns',
+      'coachRecords',
       'meetingContexts',
       'meetings',
       'segments',
@@ -166,7 +169,7 @@ describe('IndexedDB version 4 (013)', () => {
       request.onerror = () => reject(new Error(String(request.error)));
     });
     expect(blocked).toBe(false);
-    expect(request.result.version).toBe(4);
+    expect(request.result.version).toBe(DB_VERSION);
     expect(() => old.transaction('meetings')).toThrow();
     request.result.close();
 

@@ -192,11 +192,11 @@ export class MeetingRepo {
 
   /**
    * Real deletion (Principle I): the meeting, every one of its segments, its chat (003 FR-022), its notes (008
-   * FR-017) and its caption turns (013 FR-010), in one transaction.
+   * FR-017), its caption turns (013 FR-010) and its coach record (023 FR-045), in one transaction.
    */
   async deleteMeeting(id: string): Promise<void> {
     const tx = this.db.transaction(
-      ['meetings', 'segments', 'chatTurns', 'meetingContexts', 'captionTurns'],
+      ['meetings', 'segments', 'chatTurns', 'meetingContexts', 'captionTurns', 'coachRecords'],
       'readwrite',
     );
     const segments = tx.objectStore('segments');
@@ -209,6 +209,7 @@ export class MeetingRepo {
       tx.objectStore('meetings').delete(id),
       tx.objectStore('meetingContexts').delete(id),
       tx.objectStore('captionTurns').delete(captionTurnsOf(id)),
+      tx.objectStore('coachRecords').delete(id),
     ]);
     await tx.done;
   }
