@@ -69,6 +69,8 @@ export interface ViewInput {
   segments: readonly TranscriptSegment[];
   /** Speaker names are working (002): without them Coach cannot tell who is speaking (FR-038). */
   namesWorking: boolean;
+  /** The time a line takes to settle, when it is not the 10 seconds (the e2e build only). */
+  settleMs?: number | undefined;
 }
 
 type StatusFields = Pick<CoachRecord, 'phase' | 'consent' | 'switch' | 'run' | 'counts'>;
@@ -114,7 +116,7 @@ export function coachView(record: CoachRecord, input: ViewInput): CoachView {
   const on = running && record.switch === 'on' && record.consent.state !== 'declined';
 
   // The conversation clock for "still to do" (FR-023): the other party's first named line.
-  const lines = final ? [] : coachLines(input.meeting, input.segments, input.nowMs);
+  const lines = final ? [] : coachLines(input.meeting, input.segments, input.nowMs, input.settleMs);
   const due = new Map(dueStates(checklist, record.ticks, lines, input.nowMs, false).map((d) => [d.item, d.state]));
   const closing = (() => {
     const first = lines.find((l) => l.role === 'other');

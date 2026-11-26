@@ -409,6 +409,32 @@ describe('what a command or Stop does while a request is in flight (T034, SC-012
   });
 });
 
+describe('the e2e build’s time limits (023 T019)', () => {
+  it('a settle time from the dependency makes a line count sooner than the 10 seconds', async () => {
+    const w = world({ clockMs: 20_500 });
+    seed(w);
+    await sessionFor(w).beat(ID, w.matches());
+    // L5 ends at 19 s: not settled at 20.5 s by the default rule.
+    expect(JSON.stringify(w.provider.requests[0])).not.toContain('L5 [00:16]');
+    const quick = world({ clockMs: 20_500 });
+    seed(quick);
+    await sessionFor(quick, { settleMs: () => Promise.resolve(1_000) }).beat(ID, quick.matches());
+    expect(JSON.stringify(quick.provider.requests[0])).toContain('L5 [00:16]');
+  });
+
+  it('a last-check limit from the dependency replaces the 20 seconds', async () => {
+    const w = world();
+    seed(w);
+    ended(w);
+    w.provider.then({ kind: 'hang' });
+    const done = sessionFor(w, { lastCheckLimitMs: () => Promise.resolve(2_000) }).finish(ID, w.matches());
+    await flush();
+    await w.advance(2_000);
+    await done;
+    expect(stored(w).unchecked?.why).toBe('failed');
+  });
+});
+
 describe('a restarted worker', () => {
   it('continues the running record, closes nothing, clears a lost request without a failure and drops the old answer', async () => {
     const w = world();

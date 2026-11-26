@@ -42,6 +42,8 @@ export interface BeatInput {
   keyPresent: boolean;
   /** A fresh token for the request, if one is made; the result is applied only while it is still the record's own. */
   token: string;
+  /** The time a line takes to settle, when it is not the 10 seconds: only the e2e build sets it (research R13). */
+  settleMs?: number | undefined;
   /** Readable answers allowed; the extension never sets it (360). The replay harness's `--limit`. */
   limit?: number | undefined;
   /**
@@ -99,7 +101,12 @@ function recordConsentOfLines(state: ConsentState): RecordConsent {
  */
 export function prepareBeat(record: CoachRecord, input: BeatInput): PreparedBeat {
   const { checklist } = record;
-  const lines = coachLines(input.meeting, input.segments, input.final ? Number.POSITIVE_INFINITY : input.nowMs);
+  const lines = coachLines(
+    input.meeting,
+    input.segments,
+    input.final ? Number.POSITIVE_INFINITY : input.nowMs,
+    input.settleMs,
+  );
 
   const consentOff = record.consentOff || input.matches.consentOff;
   const patternsOff = [

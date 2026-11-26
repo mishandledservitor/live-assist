@@ -58,6 +58,8 @@ export interface CoachSessionDeps {
   isRunning: (meetingId: string) => Promise<boolean>;
   /** The time the last check is allowed, when it is not LAST_CHECK_LIMIT_MS: only the e2e build sets it. */
   lastCheckLimitMs?: () => Promise<number>;
+  /** The time a line takes to settle, when it is not the 10 seconds: only the e2e build sets it (research R13). */
+  settleMs?: () => Promise<number>;
 }
 
 export interface CoachSession {
@@ -127,6 +129,10 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
     return { settingOn: settings.enabled, keyPresent: key.configured };
   }
 
+  /** Only the e2e build names a settle time; a failing read is the default. */
+  const settle = (): Promise<number | undefined> =>
+    (deps.settleMs?.() ?? Promise.resolve(undefined)).catch(() => undefined);
+
   const nowMsOf = (meeting: Pick<Meeting, 'startedAt'>) => Math.max(0, deps.now() - meeting.startedAt);
 
   const kindOf = (error: unknown): Exclude<RunKind, 'unreadable'> =>
@@ -143,6 +149,7 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
         meeting: stored.meeting,
         segments: stored.segments,
         namesWorking: true,
+        settleMs: await settle(),
       });
     } catch {
       return null;
@@ -293,6 +300,7 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
       meeting = stored.meeting;
       const nowMs = nowMsOf(stored.meeting);
       const { settingOn, keyPresent } = await sendable(first);
+      const settleMs = await settle();
       const mine = newToken();
 
       // Update 1: the beat's local checks and, if a request is to be made, its token.
@@ -310,6 +318,7 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
             matches,
             nowMs,
             final: false,
+            settleMs,
             settingOn,
             keyPresent,
             token: mine,

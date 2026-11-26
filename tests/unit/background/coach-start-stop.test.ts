@@ -212,6 +212,38 @@ describe('Start with Coach', () => {
     });
   });
 
+  it('the timing travels in the begin message in both modes: the constants in production, the test’s stored values in the e2e build', async () => {
+    ready();
+    local.data.set('e2eCoachBeatMs', 500);
+    local.data.set('e2eCoachSettleMs', 1_000);
+    local.data.set('e2eCoachMatchLimitMs', 50);
+    await start(MEET_TAB, { confirmedAt: 5 });
+    // The test ran in production mode: the stored e2e values are never read.
+    expect((ofType('offscreen/begin')[0] as { coach: { timing: unknown } }).coach.timing).toEqual({
+      beatMs: 15_000,
+      settleMs: 10_000,
+      matchLimitMs: 100,
+    });
+    await send({ type: 'meeting/stop' });
+    sent.length = 0;
+
+    vi.stubEnv('MODE', 'e2e');
+    try {
+      vi.resetModules();
+      onMessage = null;
+      const background = (await import('@/entrypoints/background')).default as { main: () => void };
+      background.main();
+      await start(MEET_TAB, { confirmedAt: 6 });
+      expect((ofType('offscreen/begin')[0] as { coach: { timing: unknown } }).coach.timing).toEqual({
+        beatMs: 500,
+        settleMs: 1_000,
+        matchLimitMs: 50,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('a start whose offscreen document says no leaves no record', async () => {
     ready();
     offscreenReply = { ok: false, message: 'getUserMedia failed' };

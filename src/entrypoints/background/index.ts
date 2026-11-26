@@ -8,6 +8,7 @@ import {
   parseOffscreenRequest,
 } from '../../core/messaging/protocol';
 import type { ChatCredentialSource } from '../../core/chat/provider';
+import { LAST_CHECK_LIMIT_MS, SETTLE_MS } from '../../core/coach/record';
 import { createLogger } from '../../core/log';
 import { createChatProvider } from '../../providers/chat/factory';
 import { LocalChatKeySource } from '../../providers/credentials/local-chat-key-source';
@@ -174,6 +175,14 @@ export default defineBackground(() => {
     now: () => Date.now(),
     logger: coachLogger,
     isRunning: async (id) => (await meetings.activeMeetingId()) === id,
+    // e2e builds only: the test's own settle time and last-check limit (research R13). Production uses the constants.
+    ...(import.meta.env.MODE === 'e2e'
+      ? {
+          settleMs: async () => (await import('./e2e-chat-source')).e2eCoachSettleMs(chrome.storage.local, SETTLE_MS),
+          lastCheckLimitMs: async () =>
+            (await import('./e2e-chat-source')).e2eCoachLastCheckMs(chrome.storage.local, LAST_CHECK_LIMIT_MS),
+        }
+      : {}),
   });
   const coachChecklists = CoachChecklistStore.fromChrome();
   const coachCommands = createCoachCommands({
@@ -190,6 +199,11 @@ export default defineBackground(() => {
       checklist: () => coachChecklists.get(),
       records: coachRecords,
       session: coachSession,
+      // e2e builds only: the test's beat, settle time and per-entry limit, carried to the offscreen document in
+      // offscreen/begin because it cannot read storage (research R13).
+      ...(import.meta.env.MODE === 'e2e'
+        ? { timing: async () => (await import('./e2e-chat-source')).e2eCoachTiming(chrome.storage.local) }
+        : {}),
     },
     afterStart: async (meetingId: string) => {
       try {
