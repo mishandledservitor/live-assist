@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GenericAdapter } from '@/core/platform/generic-adapter';
 import { initialStatus, reduceStatus, type StatusEvent, type StatusSnapshot } from '@/core/status/status';
 import { StatusLine } from '@/entrypoints/sidepanel/components/StatusLine';
+import { coachViewFixture } from './fake-coach-api';
 import { FakeMeetAdapter } from '../../support/fake-meet-adapter';
 
 afterEach(cleanup);
@@ -155,5 +156,53 @@ describe('StatusLine', () => {
     render(<StatusLine status={healthy({ type: 'capture', state: 'failed', reason })} running onFixMic={() => {}} />);
     expect(problems()[0]).toContain(reason);
     expect(region().className).toContain('status-line');
+  });
+});
+
+// 023 T026: the Coach dot, and `Try again` passed through to the pause line.
+describe('StatusLine: Coach (023 FR-037)', () => {
+  const dotText = () => spoken();
+
+  it('without a coach view the line is as before: four dots', () => {
+    render(<StatusLine status={healthy()} running onFixMic={() => {}} />);
+    expect(items()).toHaveLength(4);
+    render(<StatusLine status={healthy()} running coach={null} onFixMic={() => {}} />);
+    expect(screen.getAllByRole('region', { name: 'Status' })[1]!.querySelectorAll('.status-dot')).toHaveLength(4);
+  });
+
+  it('a running meeting with Coach on: a fifth dot read as "Coach: on, sending to OpenAI"', () => {
+    render(<StatusLine status={healthy()} running coach={coachViewFixture()} onFixMic={() => {}} />);
+    expect(dotText()[4]).toBe('Coach: on, sending to OpenAI');
+    expect(items()[4]!.getAttribute('title')).toBe('Coach: on, sending to OpenAI');
+    expect(problems()).toEqual([]);
+  });
+
+  it("a pause expands the line with the strip's pause line, and Try again calls back", () => {
+    const onRetry = vi.fn();
+    const view = coachViewFixture({ status: 'waiting-for-you', paused: { reason: 'billing', retry: true } });
+    render(<StatusLine status={healthy()} running coach={view} onFixMic={() => {}} onRetryCoach={onRetry} />);
+    expect(problems()).toEqual(['Coach paused: check billing for your OpenAI account. Try again']);
+    fireEvent.click(within(region()).getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('a pause that tries again by itself has no button', () => {
+    const view = coachViewFixture({ status: 'paused', paused: { reason: 'unreachable', retry: false } });
+    render(<StatusLine status={healthy()} running coach={view} onFixMic={() => {}} />);
+    expect(problems()).toEqual(["Coach paused: couldn't reach OpenAI. Trying again."]);
+    expect(within(region()).queryByRole('button')).toBeNull();
+  });
+
+  it('a hold reads "Coach waiting for you" in the problems list', () => {
+    render(<StatusLine status={healthy()} running coach={coachViewFixture({ status: 'hold' })} onFixMic={() => {}} />);
+    expect(problems()).toEqual(['Coach waiting for you']);
+  });
+
+  it('the microphone fix button still works beside a Coach problem', () => {
+    const onFixMic = vi.fn();
+    const s = healthy({ type: 'mic', state: 'unavailable', reason: 'No mic' });
+    render(<StatusLine status={s} running coach={coachViewFixture({ status: 'hold' })} onFixMic={onFixMic} />);
+    fireEvent.click(within(region()).getByRole('button', { name: 'Allow microphone' }));
+    expect(onFixMic).toHaveBeenCalledTimes(1);
   });
 });

@@ -9,7 +9,9 @@ import {
   initialStatus,
   type StatusSnapshot,
 } from '@/core/status/status';
+import type { CoachView } from '@/core/coach/view';
 import { statusDots, type StatusDot } from '@/entrypoints/sidepanel/status-view';
+import { coachViewFixture } from './fake-coach-api';
 
 type Patch = { [K in keyof StatusSnapshot]?: Partial<StatusSnapshot[K]> };
 const snap = (patch: Patch = {}): StatusSnapshot => {
@@ -171,5 +173,105 @@ describe('statusDots', () => {
       expect(keys(s)).toEqual([]);
       expect(keys(snap({ mic: { state: 'muted', muteFollowed: true, reason: MUTED_REASON } }))).toEqual([]);
     });
+  });
+});
+
+// 023 T026 (FR-037, contracts/coach-ui.md "Status line"): one more dot, `Coach`, only for a running meeting with a coach
+// record, and the strip's pause line repeated in the problems list.
+describe('statusDots: Coach (023 FR-037)', () => {
+  const coach = (over: Partial<CoachView> = {}) => coachViewFixture(over);
+  const coachDot = (view: CoachView | null, running = true) =>
+    statusDots(initialStatus(), { running, coach: view }).dots.find((d) => d.key === 'coach');
+
+  it('has no dot without a record, without a running meeting, or once the record is closing or ended', () => {
+    expect(coachDot(null)).toBeUndefined();
+    expect(coachDot(coach(), false)).toBeUndefined();
+    expect(coachDot(coach({ status: 'closing' }))).toBeUndefined();
+    expect(coachDot(coach({ status: 'ended' }))).toBeUndefined();
+    expect(statusDots(initialStatus(), { running: true }).dots.map((d) => d.key)).toEqual([
+      'capture',
+      'transcription',
+      'speakerNames',
+      'mic',
+    ]);
+  });
+
+  it('comes last, labelled Coach', () => {
+    const keys = statusDots(initialStatus(), { running: true, coach: coach() }).dots.map((d) => [d.key, d.label]);
+    expect(keys[keys.length - 1]).toEqual(['coach', 'Coach']);
+    expect(keys).toHaveLength(5);
+  });
+
+  it('each state of the contract: its text and tone', () => {
+    expect(coachDot(coach({ provider: 'openai' }))).toMatchObject({ text: 'on, sending to OpenAI', tone: 'ok' });
+    expect(coachDot(coach({ provider: 'anthropic' }))).toMatchObject({ text: 'on, sending to Anthropic', tone: 'ok' });
+    expect(coachDot(coach({ status: 'paused', paused: { reason: 'unreachable', retry: false } }))).toMatchObject({
+      text: 'paused',
+      tone: 'error',
+    });
+    expect(coachDot(coach({ status: 'at-limit', waitingFromMs: 5000 }))).toMatchObject({
+      text: 'waiting for the end of the call',
+      tone: 'idle',
+    });
+    expect(coachDot(coach({ status: 'hold' }))).toMatchObject({ text: 'waiting for you', tone: 'error' });
+    expect(
+      coachDot(coach({ status: 'waiting-for-you', paused: { reason: 'unreachable', retry: true } })),
+    ).toMatchObject({ text: 'waiting for you', tone: 'error' });
+    expect(coachDot(coach({ status: 'off' }))).toMatchObject({ text: 'off', tone: 'idle' });
+    expect(coachDot(coach({ status: 'declined' }))).toMatchObject({ text: 'off', tone: 'idle' });
+  });
+
+  it('only paused, waiting for you and hold are problems, in dot order after the others', () => {
+    const problemKeys = (view: CoachView) =>
+      statusDots(initialStatus(), { running: true, coach: view }).problems.map((d) => d.key);
+    expect(problemKeys(coach())).toEqual([]);
+    expect(problemKeys(coach({ status: 'off' }))).toEqual([]);
+    expect(problemKeys(coach({ status: 'declined' }))).toEqual([]);
+    expect(problemKeys(coach({ status: 'at-limit' }))).toEqual([]);
+    expect(problemKeys(coach({ status: 'hold' }))).toEqual(['coach']);
+    expect(problemKeys(coach({ status: 'paused', paused: { reason: 'unreachable', retry: false } }))).toEqual([
+      'coach',
+    ]);
+  });
+
+  const pauseProblem = (view: Partial<CoachView>) =>
+    statusDots(initialStatus(), { running: true, coach: coach(view) }).problems[0]!;
+
+  it('a pause repeats the strip line in the problems list, with Try again where the line has it', () => {
+    expect(pauseProblem({ status: 'paused', paused: { reason: 'unreachable', retry: false } })).toMatchObject({
+      line: "Coach paused: couldn't reach OpenAI. Trying again.",
+    });
+    expect(pauseProblem({ status: 'waiting-for-you', paused: { reason: 'unreachable', retry: true } })).toMatchObject({
+      line: "Coach paused: couldn't reach OpenAI.",
+      action: 'coach-retry',
+    });
+    expect(
+      pauseProblem({ provider: 'anthropic', status: 'paused', paused: { reason: 'rate-limited', retry: false } }),
+    ).toMatchObject({ line: 'Coach paused: Anthropic is limiting requests. Trying again.' });
+    expect(pauseProblem({ status: 'waiting-for-you', paused: { reason: 'key', retry: true } })).toMatchObject({
+      line: 'Coach paused: OpenAI refused the key. Check it in Settings.',
+      action: 'coach-retry',
+    });
+    expect(pauseProblem({ status: 'waiting-for-you', paused: { reason: 'billing', retry: true } })).toMatchObject({
+      line: 'Coach paused: check billing for your OpenAI account.',
+      action: 'coach-retry',
+    });
+    expect(pauseProblem({ status: 'waiting-for-you', paused: { reason: 'model', retry: true } })).toMatchObject({
+      line: "Coach paused: OpenAI can't use this model right now.",
+      action: 'coach-retry',
+    });
+    expect(pauseProblem({ status: 'paused', paused: { reason: 'unreadable', retry: false } })).toMatchObject({
+      line: "Coach paused: the last answers couldn't be read. Trying again.",
+    });
+    expect(pauseProblem({ status: 'waiting-for-you', paused: { reason: 'unreadable', retry: true } })).toMatchObject({
+      line: "Coach paused: the answers couldn't be read.",
+      action: 'coach-retry',
+    });
+  });
+
+  it('a hold is a problem with no pause line and no button', () => {
+    const p = pauseProblem({ status: 'hold' });
+    expect(p.line).toBeUndefined();
+    expect(p.action).toBeUndefined();
   });
 });
