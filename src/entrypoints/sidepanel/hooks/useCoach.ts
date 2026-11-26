@@ -1,6 +1,6 @@
 // The panel's coach view (023 T020). While a meeting runs the view is the one the live port gives (the snapshot and
 // `live/coach`, passed on by useLive); for a stored meeting it is read with `coach/view`, which never causes a request,
-// and read again while the last check runs (phase `closing`, at most 30 seconds) until the record is closed. A command for
+// and read again, for a bounded time, until the record is closed (`ended`). A command for
 // a running meeting goes over the live port so every open panel sees the reply; for a stopped one it goes to the service
 // worker and its reply is the view. No view means nothing to draw.
 import { useEffect, useState } from 'react';
@@ -26,6 +26,8 @@ export interface CoachState {
 
 /** The last check takes up to 30 seconds (A5); read again this often until the record is closed. */
 const CLOSING_POLL_MS = 2000;
+/** A stopped meeting's record is read again for at most this long: it is closed within 30 seconds, or by the next read. */
+const CLOSING_POLL_LIMIT_MS = 60_000;
 
 export function useCoach(api: CoachApi | undefined, live: CoachLive, options: { pollMs?: number } = {}): CoachState {
   const pollMs = options.pollMs ?? CLOSING_POLL_MS;
@@ -52,24 +54,29 @@ export function useCoach(api: CoachApi | undefined, live: CoachLive, options: { 
     };
   }, [api, meetingId, running]);
 
-  // The last check takes up to 30 seconds: read again until the record is closed.
-  const closing = !running && view?.status === 'closing';
+  // Stop is not one event for the panel: the offscreen document sends the ended snapshot before the service worker has moved
+  // the record to `closing`, so the first read can find the record still running. Read again, for a bounded time, until the
+  // record is closed (`ended`); the last check itself takes up to 30 seconds (A5) and a stale record is closed by the worker.
+  const reading = !running && view !== null && view.status !== 'ended';
   useEffect(() => {
-    if (!api || meetingId === null || !closing) return;
+    if (!api || meetingId === null || !reading) return;
     let current = true;
-    const timer = setInterval(
-      () =>
-        void api.view(meetingId).then(
-          (next) => current && next && setHeld({ view: next, source: null }),
-          () => undefined,
-        ),
-      pollMs,
-    );
+    let polls = 0;
+    const timer = setInterval(() => {
+      if (++polls > Math.ceil(CLOSING_POLL_LIMIT_MS / pollMs)) {
+        clearInterval(timer);
+        return;
+      }
+      void api.view(meetingId).then(
+        (next) => current && next && setHeld({ view: next, source: null }),
+        () => undefined,
+      );
+    }, pollMs);
     return () => {
       current = false;
       clearInterval(timer);
     };
-  }, [api, meetingId, closing, pollMs]);
+  }, [api, meetingId, reading, pollMs]);
 
   // Over the live port only while the meeting runs and its record is open: after Stop the host has nothing to relay.
   const overPort = running && view?.status !== 'closing' && view?.status !== 'ended';

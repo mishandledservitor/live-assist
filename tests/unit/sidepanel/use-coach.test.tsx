@@ -162,6 +162,45 @@ describe('useCoach: a stored meeting', () => {
     }
   });
 
+  it('a meeting that has just stopped is read until its record is closed: running, then closing, then ended', async () => {
+    vi.useFakeTimers();
+    try {
+      const { api } = fakeCoachApi();
+      api.view
+        .mockResolvedValueOnce(coachViewFixture({ status: 'on' }))
+        .mockResolvedValueOnce(coachViewFixture({ status: 'closing' }))
+        .mockResolvedValue(coachViewFixture({ status: 'ended' }));
+      const { result } = renderHook(() => useCoach(api, stored(), { pollMs: 1000 }));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(result.current.view?.status).toBe('on');
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect(result.current.view?.status).toBe('closing');
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect(result.current.view?.status).toBe('ended');
+      const calls = api.view.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(5000));
+      expect(api.view.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops reading a stored meeting whose record never closes, after a bounded time', async () => {
+    vi.useFakeTimers();
+    try {
+      const { api } = fakeCoachApi({ views: { m1: coachViewFixture({ status: 'on' }) } });
+      renderHook(() => useCoach(api, stored(), { pollMs: 1000 }));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      await act(() => vi.advanceTimersByTimeAsync(120_000));
+      const calls = api.view.mock.calls.length;
+      expect(calls).toBeGreaterThan(5);
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(api.view.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('sends a command for a stopped meeting to the service worker and shows the reply', async () => {
     const ended = coachViewFixture({ status: 'ended' });
     const changed = coachViewFixture({ status: 'ended', slipCount: 0, doubts: [] });
@@ -177,8 +216,8 @@ describe('useCoach: a stored meeting', () => {
   it('a meeting that just stopped but whose view is closing is no longer addressed over the live port', async () => {
     const { api } = fakeCoachApi({ views: { m1: coachViewFixture({ status: 'closing' }) } });
     const closing = coachViewFixture({ status: 'closing' });
-    const stoppedMeeting = meeting({ endedAt: 9 });
-    const { result } = renderHook(() => useCoach(api, runningInput({ meeting: stoppedMeeting, coach: closing })));
+    // Still running by its meeting's own fields (no endedAt), whose record has moved to closing: not addressed over the port.
+    const { result } = renderHook(() => useCoach(api, runningInput({ coach: closing })));
     await act(() => result.current.doubt('k1', true));
     expect(api.doubt).toHaveBeenCalledWith('m1', 'k1', true, { live: false });
   });
