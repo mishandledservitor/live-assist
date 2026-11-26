@@ -24,7 +24,7 @@ const DISCLOSURES: Readonly<
 
 /** 023 FR-052 (contracts/coach-ui.md S11): what Coach adds to what the provider receives. */
 const coachSentence = (provider: string) =>
-  `While Coach is on for a meeting, the transcript and that meeting’s notes are also sent to ${provider} during the call.`;
+  `While Coach is on for a meeting, the transcript and that meeting's notes are also sent to ${provider} during the call.`;
 
 /** `collapsible` (Settings, 018 decision 109): a disclosure, closed by default, its summary the heading text. */
 export function ChatRetention({

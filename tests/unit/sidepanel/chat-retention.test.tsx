@@ -87,7 +87,7 @@ describe('Settings screen: the selected provider’s disclosure beside its key (
 // while Coach is on for a meeting the transcript and its notes are also sent during the call.
 describe('ChatRetention: what Coach sends (023 FR-052)', () => {
   const coachSentence = (provider: string) =>
-    `While Coach is on for a meeting, the transcript and that meeting’s notes are also sent to ${provider} during the call.`;
+    `While Coach is on for a meeting, the transcript and that meeting's notes are also sent to ${provider} during the call.`;
 
   it('OpenAI: the sentence follows the disclosure, in the same paragraph', () => {
     render(<ChatRetention provider="openai" />);
