@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parseChecklist, type Checklist } from '@/core/coach/checklist';
+import { defaultModel } from '@/core/chat/models';
 import { ATTRIBUTION } from '@/core/speakers/attribution';
 import { createFakeCoachProvider } from '../../../spikes/lib/coach-fake';
 import {
@@ -217,8 +218,15 @@ describe('parseCoachArgs', () => {
       othersRate: 0,
       reviseRate: 0.05,
       provider: 'openai',
-      model: 'gpt-6-luna',
+      model: 'gpt-6.1-sol',
     });
+  });
+
+  it('defaults the model per provider, and an explicit --model wins', () => {
+    const base = ['--fixtures', '--output', '/b'];
+    expect(parseCoachArgs([...base, '--provider', 'openai']).model).toBe('gpt-6.1-sol');
+    expect(parseCoachArgs([...base, '--model', 'gpt-6-luna']).model).toBe('gpt-6-luna');
+    expect(parseCoachArgs([...base, '--provider', 'anthropic']).model).toBe(defaultModel('anthropic'));
   });
 
   it('reads the flags', () => {

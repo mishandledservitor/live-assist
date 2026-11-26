@@ -7,7 +7,8 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { ChatError, type ChatProvider, type ChatUsage } from '../../src/core/chat/provider';
-import { DEFAULT_CHAT_PROVIDER, defaultModel, isModelOf, type ChatProviderId } from '../../src/core/chat/models';
+import { isModelOf, type ChatProviderId } from '../../src/core/chat/models';
+import { COACH_DEFAULT_PROVIDER, coachDefaultModel } from '../../src/core/coach/defaults';
 import { parseCoachAnswer } from '../../src/core/coach/answer';
 import type { Checklist } from '../../src/core/coach/checklist';
 import { checkConsent, type ConsentState, type HostRuling } from '../../src/core/coach/consent';
@@ -205,9 +206,9 @@ export function parseCoachArgs(argv: readonly string[]): CoachRun {
   if (!fixtures && !checklist)
     throw new Error('--checklist <file> is required (or --fixtures), and must be outside this repo.');
 
-  const provider = value('--provider') ?? DEFAULT_CHAT_PROVIDER;
+  const provider = value('--provider') ?? COACH_DEFAULT_PROVIDER;
   if (provider !== 'anthropic' && provider !== 'openai') throw new Error('--provider must be anthropic or openai.');
-  const model = value('--model') ?? defaultModel(provider);
+  const model = value('--model') ?? coachDefaultModel(provider);
   if (!isModelOf(provider, model)) throw new Error(`${model} is not an ${provider} model in the app's list.`);
 
   return {

@@ -11,7 +11,7 @@ The harness on the invented calls, with no key and no network (the output folder
 pnpm eval:coach --fixtures --dry-run --speed 0 --output ~/coach-proof-out
 ```
 
-The same calls against a real model (the key only in the shell, never in a file):
+The same calls against a real model (the key only in the shell, never in a file). With no `--provider` or `--model` the coach uses `openai` and `gpt-6.1-sol` (needs `OPENAI_API_KEY`):
 
 ```sh
 export ANTHROPIC_API_KEY=…

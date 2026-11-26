@@ -9,7 +9,7 @@ pnpm eval:coach --fixtures --output <folder> [--dry-run] …
 - `--input`: a folder of `*.labels.json` files (and, if a label file gives a relative transcript path, the transcripts). `--fixtures` uses the committed invented calls and checklist instead; `--input` and `--checklist` are then not allowed.
 - `--output`: where the score files go. Created if missing.
 - `--input`, `--output`, `--checklist` and every transcript path MUST resolve outside this checkout and, from a worktree, outside the main checkout; otherwise the harness exits with status 2 before reading or writing, naming the path.
-- `--provider`, `--model`: as `eval:ask`; the key comes from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the shell and nowhere else. `--dry-run` uses the fake provider and needs neither.
+- `--provider`, `--model`: as `eval:ask`, except the defaults: the coach's own, `openai` and `gpt-6.1-sol` (owner's ruling, 26 Nov 2026; Ask keeps `gpt-6-luna`), and on `anthropic` the chat default. An explicit `--model` wins and is checked against the provider; the key comes from `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in the shell and nowhere else. `--dry-run` uses the fake provider and needs neither.
 - `--speed`: 1 (default) sleeps between beats so the replay takes as long as the call; `n` sleeps 1/n of that; `0` does not sleep. The call clock and the scores do not depend on it.
 - `--seed`: the seed for simulated settling (default 1).
 - `--assume-consent`: treat the first settled line from a named other party as a yes when the host's consent sentence never comes. For calls held before the notice existed. The score file records that it was used.

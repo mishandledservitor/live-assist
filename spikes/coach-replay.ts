@@ -1,4 +1,5 @@
 // pnpm eval:coach --input <folder> --output <folder> --checklist <file> [--provider anthropic|openai] [--model <id>]
+// Without --provider/--model: openai and gpt-6.1-sol, the coach's own default (src/core/coach/defaults.ts); Ask keeps gpt-6-luna.
 //                 [--dry-run] [--speed <n>] [--seed <n>] [--assume-consent] [--others-rate <r>] [--revise-rate <r>] [--answers]
 // pnpm eval:coach --fixtures --output <folder> [--dry-run] …
 //
