@@ -69,9 +69,9 @@ A request may be made only when all of this holds at the moment of sending (FR-0
 
 ## Coach view (`src/core/coach/view.ts`, sent to panels)
 
-What the strip draws, derived from the record and the clock; it holds no transcript text beyond the doubts' and the suggestion's own words:
+What the strip draws, derived from the record and the clock (`coachView(record, { nowMs, meeting, segments, namesWorking })`: the meeting is for the conversation clock behind `still-to-do`, the segments for each line's start). `next` is a flag beside the state, not a state, so the first open point can be both next and overdue; groups come out with the ungrouped points first and the rest in the order they first appear, while `next` follows the file's order; it holds no transcript text beyond the doubts' and the suggestion's own words:
 
-`{ meetingId, status, provider, answered, limit, waitingFromMs, unchecked, patternsOff, groups: { name or null, items: { id, label, state: 'open' | 'next' | 'done' | 'overdue' | 'still-to-do' | 'not-done' | 'not-checked', atMs, lineId }[] }[], slip: { label, correct, lineId, atMs } or null, slipCount, doubts: { key, text, lineId, atMs, dealtWith }[], doubtsListed: boolean, suggestion, paused: { reason, retry } or null, namesWorking: boolean, final: … or null }`
+`{ meetingId, status, provider, answered, limit, waitingFromMs, unchecked, patternsOff, consentOff, groups: { name or null, items: { id, label, state: 'open' | 'done' | 'overdue' | 'still-to-do' | 'not-done' | 'not-checked', next: boolean, atMs, lineId, overdueMinute }[] }[], slip: { label, correct, lineId, atMs } or null, slipCount, doubts: { key, text, lineId, atMs, dealtWith }[], doubtsListed: boolean, suggestion, paused: { reason, retry } or null, namesWorking: boolean, final: … or null }`
 
 ## Coach record file (`src/core/export/coach-record-file.ts`)
 
