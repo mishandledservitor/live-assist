@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '@/entrypoints/sidepanel/App';
 import { ChatRetention } from '@/entrypoints/sidepanel/components/ChatRetention';
+import { Setup } from '@/entrypoints/sidepanel/components/Setup';
 import { fakeMeetingApi } from './fake-meeting-api';
 import { fakeSettingsApi } from './fake-settings-api';
 
@@ -79,5 +80,59 @@ describe('Settings screen: the selected provider’s disclosure beside its key (
     expect(key.nextElementSibling).toBe(summary(questions, 'What OpenAI keeps')!.closest('details'));
     const eleven = within(settings).getByRole('region', { name: 'Transcription' });
     expect(summary(eleven, 'What ElevenLabs keeps')).not.toBeNull();
+  });
+});
+
+// 023 T022 (FR-052, contracts/coach-ui.md S11): one more sentence per provider, in setup and in Settings, saying that
+// while Coach is on for a meeting the transcript and its notes are also sent during the call.
+describe('ChatRetention: what Coach sends (023 FR-052)', () => {
+  const coachSentence = (provider: string) =>
+    `While Coach is on for a meeting, the transcript and that meeting’s notes are also sent to ${provider} during the call.`;
+
+  it('OpenAI: the sentence follows the disclosure, in the same paragraph', () => {
+    render(<ChatRetention provider="openai" />);
+    const region = screen.getByRole('region', { name: 'What OpenAI keeps' });
+    expect(region.textContent).toContain(`${OPENAI} ${coachSentence('OpenAI')}`);
+  });
+
+  it('Claude: the sentence names Anthropic', () => {
+    render(<ChatRetention provider="anthropic" />);
+    const region = screen.getByRole('region', { name: 'What Anthropic keeps' });
+    expect(region.textContent).toContain(`${ANTHROPIC} ${coachSentence('Anthropic')}`);
+  });
+
+  it('is in the Settings disclosure, closed by default and unchanged when opened', () => {
+    render(<ChatRetention provider="anthropic" collapsible />);
+    const details = screen.getByText('What Anthropic keeps', { selector: 'summary' }).closest('details')!;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain(coachSentence('Anthropic'));
+  });
+
+  it("is on first-run setup's chat step for the chosen provider", () => {
+    render(
+      <Setup
+        api={fakeSettingsApi().api}
+        initial={{
+          settings: fakeSettingsApi().state.settings,
+          keyHint: null,
+          chatKeyHints: { openai: null, anthropic: null },
+        }}
+        onComplete={() => {}}
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'What OpenAI keeps' }).textContent).toContain(coachSentence('OpenAI'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Claude' }));
+    expect(screen.getByRole('region', { name: 'What Anthropic keeps' }).textContent).toContain(
+      coachSentence('Anthropic'),
+    );
+  });
+
+  it('is in Settings → Questions for the chosen provider', async () => {
+    const { api } = fakeSettingsApi({ userName: 'Alex', firstRunComplete: true }, 'a1b2');
+    render(<App api={api} meetings={fakeMeetingApi().api} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    const settings = screen.getByRole('region', { name: 'Settings' });
+    const details = within(settings).getByText('What OpenAI keeps', { selector: 'summary' }).closest('details')!;
+    expect(details.textContent).toContain(coachSentence('OpenAI'));
   });
 });
