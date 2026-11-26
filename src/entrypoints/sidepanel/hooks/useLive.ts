@@ -3,6 +3,7 @@
 // meeting that has already ended (the offscreen document lingers after a self-inflicted end), shows the most recent
 // stored meeting the main view may show, read straight from IndexedDB.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CoachView } from '../../../core/coach/view';
 import { parseLive, type PartialLine } from '../../../core/messaging/protocol';
 import { initialStatus, type StatusSnapshot } from '../../../core/status/status';
 import type { Meeting, StreamId, TranscriptSegment } from '../../../core/transcript/model';
@@ -24,9 +25,18 @@ export interface LiveState {
   status: StatusSnapshot;
   /** True while a running meeting is feeding this panel. */
   connected: boolean;
+  /** 023: the latest coach view of the running meeting, from the snapshot and `live/coach`; null without one. */
+  coach: CoachView | null;
 }
 
-const EMPTY: LiveState = { meeting: null, segments: [], partials: [], status: initialStatus(), connected: false };
+const EMPTY: LiveState = {
+  meeting: null,
+  segments: [],
+  partials: [],
+  status: initialStatus(),
+  connected: false,
+  coach: null,
+};
 
 function setPartial(partials: PartialLine[], stream: StreamId, text: string): PartialLine[] {
   const rest = partials.filter((p) => p.stream !== stream);
@@ -99,6 +109,7 @@ export function useLive(api: LiveApi): LiveState & { refresh: () => void } {
                 partials: e.partials,
                 status: e.status,
                 connected: true,
+                coach: e.coach ?? null,
               };
             case 'live/segment':
               if (s.segments.some((x) => x.id === e.segment.id)) return s;
@@ -123,8 +134,9 @@ export function useLive(api: LiveApi): LiveState & { refresh: () => void } {
               if (s.meeting?.id !== e.meetingId || s.meeting.hasCaptions === true) return s;
               return { ...s, meeting: { ...s.meeting, hasCaptions: true } };
             case 'live/coach':
-              // 023: the strip's view is passed on by the coach hook (T020); the transcript's state does not hold it.
-              return s;
+              // 023: passed on to the coach hook; a view of another meeting is not shown.
+              if (s.meeting?.id !== e.meetingId) return s;
+              return { ...s, coach: e.view };
           }
         });
       },

@@ -1,0 +1,90 @@
+// The panel's coach view (023 T020). While a meeting runs the view is the one the live port gives (the snapshot and
+// `live/coach`, passed on by useLive); for a stored meeting it is read with `coach/view`, which never causes a request,
+// and read again while the last check runs (phase `closing`, at most 30 seconds) until the record is closed. A command for
+// a running meeting goes over the live port so every open panel sees the reply; for a stopped one it goes to the service
+// worker and its reply is the view. No view means nothing to draw.
+import { useEffect, useState } from 'react';
+import type { CoachView } from '../../../core/coach/view';
+import type { Meeting } from '../../../core/transcript/model';
+import type { CoachApi } from '../coach-api';
+
+/** What the hook needs of useLive's state. */
+export interface CoachLive {
+  meeting: Pick<Meeting, 'id' | 'endedAt'> | null;
+  connected: boolean;
+  coach: CoachView | null;
+}
+
+export interface CoachState {
+  view: CoachView | null;
+  set(on: boolean): Promise<void>;
+  ruling(answer: 'agreed' | 'declined'): Promise<void>;
+  doubt(key: string, dealtWith: boolean): Promise<void>;
+  dismissSlip(): Promise<void>;
+  retry(): Promise<void>;
+}
+
+/** The last check takes up to 30 seconds (A5); read again this often until the record is closed. */
+const CLOSING_POLL_MS = 2000;
+
+export function useCoach(api: CoachApi | undefined, live: CoachLive, options: { pollMs?: number } = {}): CoachState {
+  const pollMs = options.pollMs ?? CLOSING_POLL_MS;
+  const meetingId = live.meeting?.id ?? null;
+  const running = live.connected && live.meeting !== null && live.meeting.endedAt === null;
+  const fromPort = running && live.coach !== null && live.coach.meetingId === meetingId ? live.coach : null;
+
+  // The latest view the panel holds: each view from the port, then a read or a command's reply until the port gives a newer
+  // one. `source` is the port view it was held beside, so a new port view replaces a reply. Only shown for its meeting.
+  const [held, setHeld] = useState<{ view: CoachView; source: CoachView | null } | null>(null);
+  if (fromPort !== null && held?.source !== fromPort) setHeld({ view: fromPort, source: fromPort });
+  const view = api && held !== null && held.view.meetingId === meetingId ? held.view : null;
+
+  // A stored meeting, or one that has just stopped here: read the record.
+  useEffect(() => {
+    if (!api || meetingId === null || running) return;
+    let current = true;
+    void api.view(meetingId).then(
+      (next) => current && next && setHeld({ view: next, source: null }),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, meetingId, running]);
+
+  // The last check takes up to 30 seconds: read again until the record is closed.
+  const closing = !running && view?.status === 'closing';
+  useEffect(() => {
+    if (!api || meetingId === null || !closing) return;
+    let current = true;
+    const timer = setInterval(
+      () =>
+        void api.view(meetingId).then(
+          (next) => current && next && setHeld({ view: next, source: null }),
+          () => undefined,
+        ),
+      pollMs,
+    );
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, [api, meetingId, closing, pollMs]);
+
+  // Over the live port only while the meeting runs and its record is open: after Stop the host has nothing to relay.
+  const overPort = running && view?.status !== 'closing' && view?.status !== 'ended';
+  const run = async (call: (a: CoachApi, id: string, o: { live: boolean }) => Promise<CoachView | null>) => {
+    if (!api || meetingId === null) return;
+    const reply = await call(api, meetingId, { live: overPort }).catch(() => null);
+    if (reply) setHeld({ view: reply, source: fromPort });
+  };
+
+  return {
+    view,
+    set: (on) => run((a, id, o) => a.set(id, on, o)),
+    ruling: (answer) => run((a, id, o) => a.ruling(id, answer, o)),
+    doubt: (key, dealtWith) => run((a, id, o) => a.doubt(id, key, dealtWith, o)),
+    dismissSlip: () => run((a, id, o) => a.dismissSlip(id, o)),
+    retry: () => run((a, id, o) => a.retry(id, o)),
+  };
+}
