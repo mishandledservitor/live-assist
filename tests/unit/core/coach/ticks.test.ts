@@ -213,6 +213,26 @@ describe('applyConsent', () => {
   });
 });
 
+describe('mustHitOverdue reads the due states', () => {
+  const lead = (seq: number, startMs: number) => seg(seq, 'lead', 'Hello.', startMs, startMs + 1000);
+
+  it('reports a number at its minute, never an item due by the end, and the same two minutes for a version-1 file', () => {
+    const v2 = parsed({
+      version: 2,
+      name: 'Due',
+      items: [
+        { id: 'a', label: 'A', who: 'host', description: 'a', mustHit: true },
+        { id: 'b', label: 'B', who: 'host', description: 'b', mustHit: true, dueBy: 10 },
+        { id: 'c', label: 'C', who: 'other', description: 'c', mustHit: true, dueBy: 'end' },
+      ],
+    });
+    const lines = linesOf([lead(1, 0)]);
+    expect(mustHitOverdue(v2, EMPTY_TICKS, lines, 2 * 60_000)).toEqual(['a']);
+    expect(mustHitOverdue(v2, EMPTY_TICKS, lines, 10 * 60_000)).toEqual(['a', 'b']);
+    expect(mustHitOverdue(v2, EMPTY_TICKS, lines, 500 * 60_000)).toEqual(['a', 'b']);
+  });
+});
+
 describe('mustHitOverdue', () => {
   const lead = (seq: number, startMs: number) => seg(seq, 'lead', 'Hello.', startMs, startMs + 1000);
 

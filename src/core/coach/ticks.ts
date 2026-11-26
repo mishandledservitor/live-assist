@@ -4,6 +4,7 @@
 import type { CoachAnswer } from './answer';
 import type { Checklist } from './checklist';
 import type { ConsentState } from './consent';
+import { dueStates } from './due';
 import type { CoachLine, SpeakerRole } from './lines';
 
 export interface Tick {
@@ -35,9 +36,6 @@ export interface TickState {
 }
 
 export const EMPTY_TICKS: TickState = Object.freeze({ ticks: {}, rejudge: [], judgedSlips: [] });
-
-/** A must-hit item still open this long after the conversation began is overdue (FR-006). */
-export const MUST_HIT_AFTER_MS = 120_000;
 
 export interface ApplyContext {
   checklist: Checklist;
@@ -143,16 +141,16 @@ export function applyConsent(
 }
 
 /**
- * Must-hit items still open two minutes after the first settled line from a named other party. The clock never runs
- * while every line is unidentified, and never from Start: a host waiting alone in the call is not late.
+ * Must-hit items that are overdue: still open at their own due point on the conversation's clock (due.ts). The clock
+ * never runs while every line is unidentified, and never from Start: a host waiting alone in the call is not late.
  */
 export function mustHitOverdue(
-  checklist: Pick<Checklist, 'items'>,
+  checklist: Pick<Checklist, 'items' | 'closingMinute'>,
   state: TickState,
   lines: readonly CoachLine[],
   nowMs: number,
 ): string[] {
-  const first = lines.find((line) => line.role === 'other');
-  if (!first || nowMs - first.startMs < MUST_HIT_AFTER_MS) return [];
-  return checklist.items.filter((item) => item.mustHit && !state.ticks[item.id]).map((item) => item.id);
+  return dueStates(checklist, state, lines, nowMs, false)
+    .filter((due) => due.state === 'overdue')
+    .map((due) => due.item);
 }
