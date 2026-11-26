@@ -122,7 +122,23 @@ describe('loadLabels', () => {
       checklist(),
     );
     expect(labels.items['plan-yes']).toEqual({ line: 2, unsure: false });
-    expect(labels.items.price).toBe('missed');
+    expect(labels.items.price).toEqual({ line: null, unsure: false });
+  });
+
+  it('lets a missed label be marked unsure too, with a note for the person checking it', () => {
+    const labels = loadLabels(
+      {
+        ...base,
+        items: {
+          price: { missed: true, unsure: true, note: 'Line 2 comes close.' },
+          'plan-yes': { line: 2, time: '00:05', quote: 'Yes, hello', unsure: true, note: 'Could also be line 1.' },
+        },
+      },
+      transcript,
+      checklist(),
+    );
+    expect(labels.items.price).toEqual({ line: null, unsure: true });
+    expect(labels.items['plan-yes']).toEqual({ line: 2, unsure: true });
   });
 
   it.each([
@@ -444,6 +460,25 @@ describe('replayCall: the rules of the beat', () => {
       ticked: false,
       expected: 'unlabelled',
     });
+  });
+});
+
+describe('buildTimeline: a download that already holds unidentified lines', () => {
+  it('keeps a line the download labels Others unidentified, and never uses Others as a name', () => {
+    const transcript = parseTranscript(
+      '[00:01] Dana Whitlock: Hello there.\n\n[00:03] Others: Okay.\n\n[00:05] Orla Fennimore: Hi Dana.\n',
+    )!;
+    const labels: CallLabels = { host: 'Dana Whitlock', items: {}, slips: [], replay: { wrongFirst: [1] } };
+    const timeline = buildTimeline(transcript, labels, OPTIONS);
+    const late = timeline.segmentsAt(60_000);
+    expect(late.map((s) => [s.speakerLabel, s.labelSource, s.labelPending ?? false])).toEqual([
+      ['Dana Whitlock', 'caption', false],
+      ['Others', 'fallback', false],
+      ['Orla Fennimore', 'caption', false],
+    ]);
+    // The wrong name line 1 carries first is the other named speaker, not "Others".
+    const early = timeline.segmentsAt(timeline.endOf(1) + 7000);
+    expect(early[0]).toMatchObject({ speakerLabel: 'Orla Fennimore', captionSelf: false });
   });
 });
 

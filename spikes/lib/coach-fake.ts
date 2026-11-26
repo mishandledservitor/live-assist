@@ -35,7 +35,7 @@ export function createFakeCoachProvider(options: FakeCoachOptions): ChatProvider
     for (const mistake of labels.replay.fakeMistakes ?? [])
       if (fresh.has(refOf(mistake.line))) done.push({ item: mistake.item, line: refOf(mistake.line) });
     for (const [item, label] of Object.entries(labels.items)) {
-      if (label === 'missed' || item === checklist.consent?.item) continue;
+      if (label.line === null || item === checklist.consent?.item) continue;
       const ref = refOf(label.line);
       if (fresh.has(ref) || (asked.has(item) && seen.has(ref))) done.push({ item, line: ref });
     }

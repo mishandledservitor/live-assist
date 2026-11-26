@@ -11,7 +11,7 @@ import { DEFAULT_CHAT_PROVIDER, defaultModel, isModelOf, type ChatProviderId } f
 import { parseCoachAnswer } from '../../src/core/coach/answer';
 import type { Checklist } from '../../src/core/coach/checklist';
 import { checkConsent, type ConsentState, type HostRuling } from '../../src/core/coach/consent';
-import { coachLines, lineRef } from '../../src/core/coach/lines';
+import { coachLines, lineRef, UNIDENTIFIED } from '../../src/core/coach/lines';
 import { findSlips } from '../../src/core/coach/never-say';
 import { buildCoachRequest, sentRefs, type CoachTurn } from '../../src/core/coach/request';
 import {
@@ -82,7 +82,8 @@ export interface ReplayNotes {
 export interface CallLabels {
   /** The host's name as the transcript writes it. */
   host: string;
-  items: Record<string, 'missed' | { line: number; unsure: boolean }>;
+  /** Per item: the line that hit it, or null when the call never did. `unsure`: the person labelling was not sure. */
+  items: Record<string, { line: number | null; unsure: boolean }>;
   slips: { entry: string; line: number; unsure: boolean }[];
   replay: ReplayNotes;
 }
@@ -114,7 +115,9 @@ export function loadLabels(raw: unknown, transcript: readonly TranscriptLine[], 
   const items: CallLabels['items'] = {};
   for (const [id, value] of Object.entries(isRecord(raw.items) ? raw.items : {})) {
     if (!checklist.items.some((i) => i.id === id)) throw new Error(`items: ${id} is not an item of the checklist.`);
-    items[id] = value === 'missed' ? 'missed' : located(`items.${id}`, value);
+    if (value === 'missed') items[id] = { line: null, unsure: false };
+    else if (isRecord(value) && value.missed === true) items[id] = { line: null, unsure: value.unsure === true };
+    else items[id] = located(`items.${id}`, value);
   }
   const slips = (Array.isArray(raw.slips) ? (raw.slips as unknown[]) : []).map((value, i) => {
     const entry = isRecord(value) ? value.entry : undefined;
@@ -275,7 +278,9 @@ export function buildTimeline(
   options: Pick<ReplayOptions, 'seed' | 'othersRate' | 'reviseRate' | 'beatMs'>,
 ): Timeline {
   const notes = labels.replay;
-  const firstOther = transcript.find((l) => l.speaker !== labels.host)?.speaker ?? 'Guest';
+  // A download writes a line nobody was matched to as "Others": that is not a person, and it stays unidentified.
+  const firstOther =
+    transcript.find((l) => l.speaker !== labels.host && l.speaker !== UNIDENTIFIED)?.speaker ?? 'Guest';
   const at = (n: number) => transcript[n - 1]!;
 
   // A download has no end times: about 2.5 words a second, never running into the next line.
@@ -294,7 +299,9 @@ export function buildTimeline(
 
   const fixed = <T extends { line: number }>(list: T[] | undefined, n: number) => list?.find((e) => e.line === n);
   const staysOthers = (n: number) =>
-    notes.stayOthers?.includes(n) === true || draw(options.seed, n, 1) < options.othersRate;
+    at(n).speaker === UNIDENTIFIED ||
+    notes.stayOthers?.includes(n) === true ||
+    draw(options.seed, n, 1) < options.othersRate;
   const wrongFirst = (n: number) =>
     !staysOthers(n) && (notes.wrongFirst?.includes(n) === true || draw(options.seed, n, 2) < options.reviseRate);
   const settleDelay = (n: number) =>
@@ -586,15 +593,15 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
   const items: ItemScore[] = checklist.items.map((item) => {
     const label = labels.items[item.id];
     const tick = ticks.ticks[item.id];
-    const expectedLine = label && label !== 'missed' ? label.line : null;
+    const expectedLine = label?.line ?? null;
     return {
       item: item.id,
-      expected: label === undefined ? 'unlabelled' : label === 'missed' ? 'missed' : 'hit',
+      expected: label === undefined ? 'unlabelled' : label.line === null ? 'missed' : 'hit',
       expectedLine,
       ticked: tick !== undefined,
       citedLine: tick ? timeline.lineOf(tick.lineId) : null,
       delaySeconds: tick && expectedLine !== null ? seconds(timeline.startOf(expectedLine), tick.atMs) : null,
-      unsure: label !== undefined && label !== 'missed' && label.unsure,
+      unsure: label?.unsure ?? false,
     };
   });
 

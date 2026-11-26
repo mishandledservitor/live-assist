@@ -75,7 +75,7 @@
 ## Phase 7: Polish & Cross-Cutting
 
 - [X] T027 Add the harness to spikes/README.md (privacy rules, the commands) and to the Commands list in CLAUDE.md
-- [X] T028 Run `pnpm lint`, `pnpm typecheck` and `pnpm test`; fix what this feature broke. 2026-11-26: lint and typecheck clean; 3,764 passed, 4 skipped, 1 failed (a timing bound in tests/unit/core/export/merged-transcript-speed.test.ts that also fails on unchanged main on this machine under load and passes when run alone)
+- [X] T028 Run `pnpm lint`, `pnpm typecheck` and `pnpm test`; fix what this feature broke. 2026-11-26, last run: lint and typecheck clean; 3,764 passed, 4 skipped, 3 failed, all three timing bounds in tests/unit/core/export/merged-transcript-speed.test.ts and tests/unit/sidepanel/transcript-perf.test.tsx, files this feature does not touch, which fail the same way on unchanged main on this machine under load (T001); this feature's own 271 tests pass
 - [X] T029 Update ROADMAP.md, CLAUDE.md Current status and this file's ticks
 
 ## Dependencies
@@ -88,3 +88,7 @@
 ## Not in these tasks
 
 The owner's real run of the harness (manual-check.md) and everything listed under "Open, for a later feature" in the spec.
+
+## Added during implementation
+
+- [X] T030 [US1] Failing tests first, then code, in tests/unit/spikes/coach-replay.test.ts and spikes/lib/coach-replay.ts: a missed label may be marked unsure and any label may carry a note (`{ "missed": true, "unsure": true, "note": "…" }`); a line a download already labels `Others` stays unidentified in the replay and is never used as the wrong name
