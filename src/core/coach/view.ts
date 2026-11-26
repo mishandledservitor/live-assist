@@ -8,6 +8,7 @@ import {
   isRefusal,
   READABLE_LIMIT,
   runWaitsForUser,
+  UNREADABLE_WAIT,
   type CoachRecord,
   type FinalState,
   type UncheckedWhy,
@@ -94,7 +95,11 @@ function pauseOf(record: Pick<CoachRecord, 'run'>): CoachView['paused'] {
   if (kind === null) return null;
   const reason: PauseReason =
     kind === 'unreadable'
-      ? 'unreadable'
+      ? // Ten in a row in any mix that end on an unreadable answer, with fewer than five unreadable, are P1b: the pause is
+        // for the run as a whole, and only five unreadable answers are P6b (contracts/coach-ui.md).
+        runWaitsForUser(record.run) && record.run.unreadable < UNREADABLE_WAIT
+        ? 'unreachable'
+        : 'unreadable'
       : kind === 'rate-limited'
         ? 'rate-limited'
         : kind === 'billing'
