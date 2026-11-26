@@ -122,6 +122,9 @@ export function useLive(api: LiveApi): LiveState & { refresh: () => void } {
               // 013: the running meeting has kept captions. The panel learns that much and never their text.
               if (s.meeting?.id !== e.meetingId || s.meeting.hasCaptions === true) return s;
               return { ...s, meeting: { ...s.meeting, hasCaptions: true } };
+            case 'live/coach':
+              // 023: the strip's view is passed on by the coach hook (T020); the transcript's state does not hold it.
+              return s;
           }
         });
       },
