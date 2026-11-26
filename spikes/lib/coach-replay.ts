@@ -9,10 +9,10 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import { ChatError, type ChatProvider, type ChatUsage } from '../../src/core/chat/provider';
 import { isModelOf, type ChatProviderId } from '../../src/core/chat/models';
 import { COACH_DEFAULT_PROVIDER, coachDefaultModel } from '../../src/core/coach/defaults';
-import type { Checklist } from '../../src/core/coach/checklist';
+import { patternSources, type Checklist } from '../../src/core/coach/checklist';
 import type { ConsentState, HostRuling } from '../../src/core/coach/consent';
 import { coachLines, lineRef, UNIDENTIFIED } from '../../src/core/coach/lines';
-import { compileMatchers, matchLines, type LineMatches, type MatchPatterns } from '../../src/core/coach/match';
+import { compileMatchers, matchLines, type LineMatches } from '../../src/core/coach/match';
 import { newRecord, READABLE_LIMIT, type UncheckedWhy } from '../../src/core/coach/record';
 import {
   closeRecord,
@@ -502,14 +502,6 @@ export interface ReplayInput {
   provider: ChatProvider;
   model: string;
   options: ReplayOptions;
-}
-
-/** The pattern sources the extension would hand its matcher: never-say patterns and the consent patterns. */
-export function patternSources(checklist: Pick<Checklist, 'neverSay' | 'consent'>): MatchPatterns {
-  return {
-    neverSay: checklist.neverSay.flatMap((e) => (e.kind === 'pattern' ? [{ id: e.id, pattern: e.pattern }] : [])),
-    consent: checklist.consent?.host ?? [],
-  };
 }
 
 /** The one implementation of the beat's decisions runs here (session.ts); this loop only supplies the call and the clock. */

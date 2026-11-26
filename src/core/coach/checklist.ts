@@ -139,6 +139,20 @@ export function checklistToFile(checklist: Checklist): Record<string, unknown> {
   };
 }
 
+/**
+ * The pattern sources a pattern worker is given: the never-say patterns and the consent patterns, nothing else of the
+ * checklist (023 contracts/coach-messages.md). Runs no pattern.
+ */
+export function patternSources(checklist: Pick<Checklist, 'neverSay' | 'consent'>): {
+  neverSay: { id: string; pattern: string }[];
+  consent: string[];
+} {
+  return {
+    neverSay: checklist.neverSay.flatMap((e) => (e.kind === 'pattern' ? [{ id: e.id, pattern: e.pattern }] : [])),
+    consent: checklist.consent?.host ?? [],
+  };
+}
+
 /** The shape and the approved-lines rule together: the whole of 022's validator. Runs patterns. */
 export function parseChecklist(value: unknown): ParsedChecklist {
   const shape = readShape(value);

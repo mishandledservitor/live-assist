@@ -6,11 +6,11 @@ import { describe, expect, it } from 'vitest';
 import { commandChange } from '@/core/coach/changes';
 import { COACH_PROMPT } from '@/core/coach/prompt';
 import { READABLE_LIMIT, type CoachRecord, type UncheckedWhy } from '@/core/coach/record';
-import { createCoachSession, type CoachSessionDeps } from '@/entrypoints/background/coach-session';
-import type { MeetingContextRecord } from '@/core/chat/notes';
 import {
   answerText,
   CALL,
+  coachSession,
+  endMeeting,
   deferred,
   flush,
   freshRecord,
@@ -22,32 +22,10 @@ import {
 
 const ID = 'm1';
 
-function sessionFor(w: World, over: Partial<CoachSessionDeps> = {}) {
-  return createCoachSession({
-    records: w.store,
-    meetings: {
-      getMeeting: () => Promise.resolve(structuredClone(w.meeting)),
-      listSegments: () => Promise.resolve(structuredClone(w.segments)),
-    },
-    contexts: { get: () => Promise.resolve(w.notes as unknown as MeetingContextRecord | undefined) },
-    coachSettings: () => Promise.resolve({ enabled: w.settings.enabled, provider: w.settings.provider }),
-    credentials: w.credentials,
-    now: w.now,
-    newToken: w.tokens,
-    logger: w.logger,
-    timers: w.timers,
-    isRunning: () => Promise.resolve(w.running),
-    ...over,
-  });
-}
+const sessionFor = coachSession;
 
 const seed = (w: World, over: Partial<CoachRecord> = {}) => void w.store.map.set(ID, freshRecord(over));
-/** The meeting has ended and is no longer the running one. */
-const ended = (w: World) => {
-  w.meeting.endedAt = w.meeting.startedAt + 60_000;
-  w.meeting.endReason = 'user-stop';
-  w.running = false;
-};
+const ended = endMeeting;
 
 describe('one beat', () => {
   it('reads the meeting, asks the model, applies the answer and replies with the view', async () => {

@@ -1,0 +1,130 @@
+// The side panel's nine coach commands (023 contracts/coach-messages.md). Each change is one `CoachStore.update` to a field the
+// commands own (data-model.md "Who owns what"); each for a meeting that has ended first closes a stale record as not checked,
+// sending nothing; none ever causes a request (FR-062). Importing a checklist checks size, count and shape and runs no pattern.
+import { commandChange } from '../../core/coach/changes';
+import { importLimits } from '../../core/coach/import';
+import type { CoachRecord } from '../../core/coach/record';
+import type { CoachChecklistInfo, CoachImportReply, Command } from '../../core/messaging/protocol';
+import type { CoachView } from '../../core/coach/view';
+import type { StoredChecklist } from '../../storage/coach-checklist-store';
+import type { MeetingRepo } from '../../storage/meeting-repo';
+import type { CoachStore } from './coach-record-queue';
+import type { CoachSession } from './coach-session';
+
+export type CoachCommand = Extract<Command, { type: `coach/${string}` }>;
+
+export interface CoachCommandsDeps {
+  session: Pick<CoachSession, 'closeStale' | 'abandon' | 'view'>;
+  records: Pick<CoachStore, 'get' | 'update'>;
+  checklists: {
+    get(): Promise<StoredChecklist | null>;
+    set(entry: StoredChecklist): Promise<void>;
+    remove(): Promise<void>;
+  };
+  meetings: Pick<MeetingRepo, 'getMeeting'>;
+  /** Epoch ms. */
+  now: () => number;
+}
+
+export interface CoachCommands {
+  /** The reply for the panel: a view, a checklist reply or null. Never throws. */
+  handle(command: CoachCommand): Promise<CoachView | CoachImportReply | CoachChecklistInfo | { ok: true } | null>;
+}
+
+export function createCoachCommands(deps: CoachCommandsDeps): CoachCommands {
+  /**
+   * One command on one meeting's record. `closedToo`: allowed once the record is closed (a doubt marked dealt with and a
+   * slip dismissed, FR-040). `change` decides inside the update, on the record as it then is.
+   */
+  async function act(
+    meetingId: string,
+    closedToo: boolean,
+    change: (record: CoachRecord, nowMs: number) => ReturnType<typeof commandChange> | null,
+  ): Promise<CoachView | null> {
+    await deps.session.closeStale(meetingId);
+    const record = await deps.records.get(meetingId);
+    if (!record) return null;
+    if (record.phase === 'running' || closedToo) {
+      const meeting = await deps.meetings.getMeeting(meetingId);
+      const nowMs = meeting ? Math.max(0, deps.now() - meeting.startedAt) : 0;
+      await deps.records.update(
+        meetingId,
+        // `change` is asked once, on the record as the update finds it; a no-change answer writes nothing.
+        { owner: 'command', apply: (r) => change(r, nowMs)?.apply(r) ?? null },
+      );
+    }
+    return deps.session.view(meetingId);
+  }
+
+  async function handle(command: CoachCommand) {
+    switch (command.type) {
+      case 'coach/import-checklist': {
+        const checked = importLimits(command.fileName, command.text);
+        if (!checked.ok) return { ok: false, errors: checked.errors } satisfies CoachImportReply;
+        const importedAt = deps.now();
+        await deps.checklists.set({ checklist: checked.checklist, fileName: command.fileName, importedAt });
+        return { ok: true, name: checked.checklist.name, items: checked.checklist.items.length, importedAt };
+      }
+      case 'coach/remove-checklist':
+        await deps.checklists.remove();
+        return { ok: true as const };
+      case 'coach/checklist-info': {
+        const kept = await deps.checklists.get();
+        return kept
+          ? { name: kept.checklist.name, items: kept.checklist.items.length, importedAt: kept.importedAt }
+          : null;
+      }
+      case 'coach/set': {
+        const view = await act(command.meetingId, false, (record, nowMs) =>
+          command.on
+            ? record.switch === 'off' && record.consent.state !== 'declined'
+              ? commandChange(() => ({ switch: 'on' }))
+              : null
+            : record.switch === 'on'
+              ? // Off clears the request in flight in the same update, so a late answer can never be applied after Coach is on again.
+                commandChange(() => ({ switch: 'off', switchedOffAtMs: nowMs, inFlight: null }))
+              : null,
+        );
+        if (!command.on) deps.session.abandon(command.meetingId);
+        return view;
+      }
+      case 'coach/ruling':
+        return act(command.meetingId, false, (record) => {
+          const { state, hostLine, answerLine } = record.consent;
+          if (state !== 'hold' || hostLine === null || answerLine === null) return null;
+          return commandChange(() => ({ hostRuling: { answer: command.answer, hostLine, answerLine } }));
+        });
+      case 'coach/doubt':
+        return act(command.meetingId, true, () =>
+          commandChange(() => ({ doubt: { key: command.key, dealtWith: command.dealtWith } })),
+        );
+      case 'coach/dismiss-slip': {
+        const shown = (await deps.session.view(command.meetingId))?.slip ?? null;
+        return act(command.meetingId, true, () =>
+          shown ? commandChange(() => ({ dismissedSlip: { entry: shown.entry, lineId: shown.lineId } })) : null,
+        );
+      }
+      case 'coach/retry':
+        return act(command.meetingId, false, (record, nowMs) =>
+          commandChange(() => ({ retryAskedAt: Math.max(nowMs, record.run.lastOutcomeAt + 1) })),
+        );
+      case 'coach/view':
+        await deps.session.closeStale(command.meetingId);
+        return deps.session.view(command.meetingId);
+    }
+  }
+
+  return {
+    async handle(command) {
+      try {
+        return await handle(command);
+      } catch {
+        return command.type === 'coach/import-checklist'
+          ? { ok: false, errors: ['The checklist could not be saved.'] }
+          : command.type === 'coach/remove-checklist'
+            ? { ok: true }
+            : null;
+      }
+    },
+  };
+}

@@ -17,6 +17,8 @@ import {
 } from '@/core/chat/provider';
 import type { Meeting, TranscriptSegment } from '@/core/transcript/model';
 import type { CoachStore } from '@/entrypoints/background/coach-record-queue';
+import type { MeetingContextRecord } from '@/core/chat/notes';
+import { createCoachSession, type CoachSessionDeps } from '@/entrypoints/background/coach-session';
 import { HOST, RAW_CHECKLIST, RAW_CHECKLIST_V2, matchesOf, seg } from '../unit/core/coach/support';
 
 export const START = 1_000_000;
@@ -263,3 +265,30 @@ export const stored = (w: World, id = 'm1'): CoachRecord => {
   expect(record, `no coach record for ${id}`).toBeDefined();
   return record!;
 };
+
+/** A coach session over the world: every dependency from the test's own state. */
+export function coachSession(w: World, over: Partial<CoachSessionDeps> = {}) {
+  return createCoachSession({
+    records: w.store,
+    meetings: {
+      getMeeting: () => Promise.resolve(structuredClone(w.meeting)),
+      listSegments: () => Promise.resolve(structuredClone(w.segments)),
+    },
+    contexts: { get: () => Promise.resolve(w.notes as unknown as MeetingContextRecord | undefined) },
+    coachSettings: () => Promise.resolve({ enabled: w.settings.enabled, provider: w.settings.provider }),
+    credentials: w.credentials,
+    now: w.now,
+    newToken: w.tokens,
+    logger: w.logger,
+    timers: w.timers,
+    isRunning: () => Promise.resolve(w.running),
+    ...over,
+  });
+}
+
+/** The meeting has ended and is no longer the running one. */
+export function endMeeting(w: World): void {
+  w.meeting.endedAt = w.meeting.startedAt + 60_000;
+  w.meeting.endReason = 'user-stop';
+  w.running = false;
+}

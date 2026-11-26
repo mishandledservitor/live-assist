@@ -2,6 +2,7 @@ import { defineBackground } from 'wxt/utils/define-background';
 import { parseAttach } from '../../core/messaging/meet-bridge';
 import {
   createReceiver,
+  parseCoachBeat,
   parseCommand,
   parseOffscreenNotice,
   parseOffscreenRequest,
@@ -12,6 +13,8 @@ import { createChatProvider } from '../../providers/chat/factory';
 import { LocalChatKeySource } from '../../providers/credentials/local-chat-key-source';
 import { validatePendingKey } from '../../providers/credentials/validate-key';
 import { ChatRepo } from '../../storage/chat-repo';
+import { CoachChecklistStore } from '../../storage/coach-checklist-store';
+import { CoachRepo } from '../../storage/coach-repo';
 import { ContextRepo } from '../../storage/context-repo';
 import { openLiveAssistDb, type LiveAssistDb } from '../../storage/db';
 import { MeetingRepo } from '../../storage/meeting-repo';
@@ -19,11 +22,15 @@ import { SettingsStore } from '../../storage/settings-store';
 import { answerAccountUsage } from './account';
 import { answerChatKeyHints, validatePendingChatKey, type ValidateChatKeyDeps } from './chat-keys';
 import { acceptChatPort, createChatSession, FIRST_TEXT_LIMIT_MS, type ChatSessionDeps } from './chat-session';
+import { createCoachCommands } from './coach-commands';
+import { createCoachRecordQueue, type CoachRecordQueue, type CoachStore } from './coach-record-queue';
+import { createCoachSession } from './coach-session';
 import { handleContextCommand } from './context-commands';
 import { createForeignPorts } from './foreign-ports';
 import { answerCredentialRequest, isOffscreenSender } from './credentials';
 import {
   chromeTabCapture,
+  coachSettingSwitchedOff,
   createMeetingControl,
   isOffscreenOpen,
   onOffscreenClosed,
@@ -97,8 +104,23 @@ const chatStorage: Pick<ChatSessionDeps, 'meetings' | 'chats' | 'contexts'> = {
   },
 };
 
+/**
+ * 023: the coach record's one write path. One queue for the worker's whole life, so one meeting's updates keep their order;
+ * the offscreen document and the side panel never write a coach record.
+ */
+let coachQueue: Promise<CoachRecordQueue> | null = null;
+const coachQueued = (): Promise<CoachRecordQueue> =>
+  (coachQueue ??= (async () => createCoachRecordQueue(new CoachRepo(await (db ??= openLiveAssistDb()))))());
+const coachRecords: CoachStore = {
+  get: async (id) => (await coachQueued()).get(id),
+  listOpen: async () => (await coachQueued()).listOpen(),
+  create: async (record) => (await coachQueued()).create(record),
+  update: async (id, change) => (await coachQueued()).update(id, change),
+};
+
 const chatLogger = createLogger('chat');
 const notesLogger = createLogger('notes');
+const coachLogger = createLogger('coach');
 
 export default defineBackground(() => {
   // 003: the side panel's `chat` port (contracts/chat-messages.md). Other port names belong to the offscreen document.
@@ -134,8 +156,41 @@ export default defineBackground(() => {
     });
   });
 
+  // 023: the coach in the service worker. Its settings and the key are read at the moment of every send; whether a meeting is
+  // the running one is the meeting control's own knowledge.
+  const coachSession = createCoachSession({
+    records: coachRecords,
+    meetings: {
+      getMeeting: async (id) => (await repos()).meetings.getMeeting(id),
+      listSegments: async (id) => (await repos()).meetings.listSegments(id),
+    },
+    contexts: { get: async (id) => (await repos()).contexts.get(id) },
+    coachSettings: async () => (await SettingsStore.fromChrome().getSettings()).coach,
+    credentials: {
+      id: 'local-key',
+      status: async (p) => (await chatCredentials()).status(p),
+      providerFor: async (p) => (await chatCredentials()).providerFor(p),
+    },
+    now: () => Date.now(),
+    logger: coachLogger,
+    isRunning: async (id) => (await meetings.activeMeetingId()) === id,
+  });
+  const coachChecklists = CoachChecklistStore.fromChrome();
+  const coachCommands = createCoachCommands({
+    session: coachSession,
+    records: coachRecords,
+    checklists: coachChecklists,
+    meetings: { getMeeting: async (id) => (await repos()).meetings.getMeeting(id) },
+    now: () => Date.now(),
+  });
+
   // 008: pending notes move to the meeting that just started (research N1).
   const startHooks = {
+    coach: {
+      checklist: () => coachChecklists.get(),
+      records: coachRecords,
+      session: coachSession,
+    },
     afterStart: async (meetingId: string) => {
       try {
         await (await repos()).contexts.applyPending(meetingId, Date.now());
@@ -165,6 +220,12 @@ export default defineBackground(() => {
   chrome.storage.onChanged.addListener((changes, area) => {
     const show = showCaptionsSwitch(changes, area);
     if (show !== null) void meetings.showCaptions(show);
+    // 023 FR-015: Coach's setting saved as off switches the running meeting's Coach off at once.
+    if (coachSettingSwitchedOff(changes, area))
+      void meetings.activeMeetingId().then((id) => {
+        if (id) return coachCommands.handle({ type: 'coach/set', meetingId: id, on: false });
+        return undefined;
+      });
   });
 
   chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
@@ -174,8 +235,15 @@ export default defineBackground(() => {
       void answerCredentialRequest(credentialRequest).then(sendResponse);
       return true;
     }
-    if (fromOffscreen && parseOffscreenNotice(message)) {
-      void meetings.ended().then(sendResponse);
+    const notice = fromOffscreen ? parseOffscreenNotice(message) : null;
+    if (notice) {
+      void meetings.ended(notice).then(sendResponse);
+      return true;
+    }
+    // 023: the coach's beat, from the offscreen document only (research R1).
+    const beat = fromOffscreen ? parseCoachBeat(message) : null;
+    if (beat) {
+      void coachSession.beat(beat.meetingId, beat.matches).then(sendResponse);
       return true;
     }
     // Spike builds only (retest 2026-10-08, T100): the meeting's alignment trace, saved when it ends. Compiled out of
@@ -240,7 +308,19 @@ export default defineBackground(() => {
           .then(sendResponse, () => sendResponse({ ok: false, kind: 'save-failed' }));
         return true;
       case 'meeting/start':
-        void meetings.start(command.tabId, command.language).then(sendResponse);
+        void meetings.start(command.tabId, command.language, command.coach).then(sendResponse);
+        return true;
+      case 'coach/import-checklist':
+      case 'coach/remove-checklist':
+      case 'coach/checklist-info':
+      case 'coach/set':
+      case 'coach/ruling':
+      case 'coach/doubt':
+      case 'coach/dismiss-slip':
+      case 'coach/retry':
+      case 'coach/view':
+        // 023: Coach's commands from the side panel (contracts/coach-messages.md).
+        void coachCommands.handle(command).then(sendResponse);
         return true;
       case 'meeting/stop':
         void meetings.stop().then(sendResponse);
