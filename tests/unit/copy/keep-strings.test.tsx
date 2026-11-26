@@ -1006,7 +1006,15 @@ describe('Keep strings: captions download (K44, 013)', () => {
         'Escape',
       ],
       'src/entrypoints/sidepanel/components/DownloadTranscript.tsx': ['Download transcript'],
-      'src/core/export/download-names.ts': ['Meeting — ', ' at ', ' — Transcript.txt', ' — Meet captions.txt', '.zip'],
+      // ' — Coach.txt' is 023's file name (T012, FR-044); T028 records it in the copy review with K51.
+      'src/core/export/download-names.ts': [
+        'Meeting — ',
+        ' at ',
+        ' — Transcript.txt',
+        ' — Meet captions.txt',
+        '.zip',
+        ' — Coach.txt',
+      ],
       'src/core/export/meeting-download.ts': [],
       'src/core/export/meeting-files.ts': [],
       'src/core/export/captions-file.ts': [],
