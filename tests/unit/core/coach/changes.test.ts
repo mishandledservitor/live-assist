@@ -40,7 +40,7 @@ describe('the fields each owner may write', () => {
       ].sort(),
     );
     expect([...COMMAND_FIELDS].sort()).toEqual(
-      ['dismissedSlip', 'hostRuling', 'retryAskedAt', 'switch', 'switchedOffAtMs'].sort(),
+      ['dismissedSlip', 'hostRuling', 'inFlight', 'retryAskedAt', 'switch', 'switchedOffAtMs'].sort(),
     );
     expect([...STOP_FIELDS].sort()).toEqual(['closingAt', 'final', 'inFlight', 'phase', 'turns', 'unchecked'].sort());
   });
@@ -91,6 +91,15 @@ describe('a command’s change', () => {
       dismissedSlip: { entry: 'e' },
     });
     expect(next?.hostRuling?.answer).toBe('agreed');
+  });
+
+  it('may clear the request in flight when it switches Coach off, and write nothing else into it', () => {
+    const flying = storedCoachRecord('m1', { inFlight: { token: 't', since: 1 } });
+    const next = commandChange(() => ({ switch: 'off', inFlight: null })).apply(flying);
+    expect(next).toMatchObject({ switch: 'off', inFlight: null });
+    // @ts-expect-error a command only ever clears it
+    const sets = commandChange(() => ({ inFlight: { token: 'mine', since: 2 } }));
+    expect(() => sets.apply(flying)).toThrow(/inFlight/);
   });
 
   it('cannot write the run or consent: not by its types and not when applied', () => {

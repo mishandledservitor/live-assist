@@ -60,7 +60,7 @@ Written only by the service worker, only after the meeting has started successfu
 | Owner | Fields | Moves |
 |---|---|---|
 | The beat (`prepareBeat`, `completeBeat`) | `ticks` (not a doubt's `dealtWith`), `patternSlips`, `suggestion`, `overdue`, `counts`, `usage`, `run`, `consent`, `checkedUntilMs`, `patternsOff`, `consentOff`, `turns`, `inFlight` | consent `yes` → `hold` (a plain no after the question); `hold` → `yes` or `declined` (reading `hostRuling`); the run's start, growth and clearing |
-| The commands | `switch`, `switchedOffAtMs`, `hostRuling`, `retryAskedAt`, a doubt's `dealtWith`, `dismissedSlip` | on ⇄ off; nothing else |
+| The commands | `switch`, `switchedOffAtMs`, `hostRuling`, `retryAskedAt`, a doubt's `dealtWith`, `dismissedSlip`, and the clearing (never the setting) of `inFlight` when Coach is switched off | on ⇄ off; nothing else |
 | Stop (`finish`, and the closing of a stale or interrupted record) | `phase`, `closingAt`, `unchecked`, `final`, the removal of `turns`, the clearing of `inFlight` | `running` → `closing` → `ended` |
 
 There is no stored status. What the user sees is worked out by `view.ts`, first match wins: `ended` (phase); `closing` (phase); `declined` (consent); `off` (switch); `hold` (consent); `waiting for you` (`run.notReadable >= 10` or `run.unreadable >= 5`, or `run.lastKind` is a refusal of the key, account, billing or model); `paused` (`run.notReadable >= 1` for a failure, `>= 2` for unreadable answers); `at the limit` (`counts.readable >= 360`); `on`.

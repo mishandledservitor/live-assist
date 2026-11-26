@@ -18,6 +18,7 @@ import {
   closeRecord,
   completeBeat,
   prepareBeat,
+  uncheckedWhyOf,
   type BeatOutcome,
   type BeatRequest,
 } from '../../src/core/coach/session';
@@ -511,15 +512,6 @@ export function patternSources(checklist: Pick<Checklist, 'neverSay' | 'consent'
   };
 }
 
-/** Why a last check was not made, in the words of the record's `unchecked.why`. */
-const WHY: Partial<Record<string, UncheckedWhy>> = {
-  'switch-off': 'off',
-  'setting-off': 'off',
-  'no-key': 'no-key',
-  held: 'held',
-  declined: 'declined',
-};
-
 /** The one implementation of the beat's decisions runs here (session.ts); this loop only supplies the call and the clock. */
 export async function replayCall(input: ReplayInput): Promise<{ score: CallScore; requests: RequestTrace[] }> {
   const { transcript, labels, checklist, provider, options } = input;
@@ -656,7 +648,7 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
         lastCheck = outcome.kind === 'answer' && record.run.notReadable === 0;
         if (!lastCheck) why = 'failed';
       }
-    } else if (prepared.refusal !== 'nothing-new') why = WHY[prepared.refusal ?? ''] ?? null;
+    } else why = uncheckedWhyOf(prepared.refusal);
   }
   for (const slip of record.ticks.judgedSlips) {
     const key = `${slip.entry} ${slip.lineId}`;

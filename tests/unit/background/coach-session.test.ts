@@ -1,0 +1,777 @@
+// 023 T016 and the session half of T034 (FR-016 to FR-018, FR-020, FR-026, FR-027, FR-046 to FR-051, FR-054, FR-060 to FR-062,
+// SC-012, SC-014, SC-015; contracts/coach-messages.md "The service worker's beat" and "Stop"): one beat, the Stop flow, and what
+// a command or Stop does while a request is in flight. Fake store, fake clock, scripted provider. Everything is invented.
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { commandChange } from '@/core/coach/changes';
+import { COACH_PROMPT } from '@/core/coach/prompt';
+import { READABLE_LIMIT, type CoachRecord, type UncheckedWhy } from '@/core/coach/record';
+import { createCoachSession, type CoachSessionDeps } from '@/entrypoints/background/coach-session';
+import type { MeetingContextRecord } from '@/core/chat/notes';
+import {
+  answerText,
+  CALL,
+  deferred,
+  flush,
+  freshRecord,
+  HELD_CALL,
+  stored,
+  world,
+  type World,
+} from '../../support/coach-world';
+
+const ID = 'm1';
+
+function sessionFor(w: World, over: Partial<CoachSessionDeps> = {}) {
+  return createCoachSession({
+    records: w.store,
+    meetings: {
+      getMeeting: () => Promise.resolve(structuredClone(w.meeting)),
+      listSegments: () => Promise.resolve(structuredClone(w.segments)),
+    },
+    contexts: { get: () => Promise.resolve(w.notes as unknown as MeetingContextRecord | undefined) },
+    coachSettings: () => Promise.resolve({ enabled: w.settings.enabled, provider: w.settings.provider }),
+    credentials: w.credentials,
+    now: w.now,
+    newToken: w.tokens,
+    logger: w.logger,
+    timers: w.timers,
+    isRunning: () => Promise.resolve(w.running),
+    ...over,
+  });
+}
+
+const seed = (w: World, over: Partial<CoachRecord> = {}) => void w.store.map.set(ID, freshRecord(over));
+/** The meeting has ended and is no longer the running one. */
+const ended = (w: World) => {
+  w.meeting.endedAt = w.meeting.startedAt + 60_000;
+  w.meeting.endReason = 'user-stop';
+  w.running = false;
+};
+
+describe('one beat', () => {
+  it('reads the meeting, asks the model, applies the answer and replies with the view', async () => {
+    const w = world();
+    seed(w);
+    const reply = await sessionFor(w).beat(ID, w.matches());
+    expect(reply.stop).toBe(false);
+    expect(w.provider.requests).toHaveLength(1);
+    expect(w.provider.requests[0]?.model).toBe('gpt-6.1-sol');
+    const record = stored(w);
+    expect(record.ticks.ticks['kite-size']).toMatchObject({ lineId: 'm1:mixed:2', by: 'model' });
+    expect(record.counts.readable).toBe(1);
+    expect(record.inFlight).toBeNull();
+    expect(record.turns).toHaveLength(1);
+    expect(record.usage.inputTokens).toBe(100);
+    expect(reply.view?.answered).toBe(1);
+    expect(reply.view?.status).toBe('on');
+    expect(reply.view?.groups.flatMap((g) => g.items).find((i) => i.id === 'kite-size')?.state).toBe('done');
+  });
+
+  it('writes the record as two updates around the provider call, and none for a beat that asks nothing', async () => {
+    const w = world();
+    seed(w);
+    const session = sessionFor(w);
+    await session.beat(ID, w.matches());
+    // Update 1 sets inFlight and the beat's local checks; update 2 stores the answer.
+    expect(w.store.writes).toBe(2);
+    const before = w.store.writes;
+    await session.beat(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(1);
+    expect(w.store.writes).toBe(before);
+  });
+
+  it('replies stop for a meeting with no record, with nothing read and nothing asked', async () => {
+    const w = world();
+    const reply = await sessionFor(w).beat(ID, w.matches());
+    expect(reply).toEqual({ view: null, stop: true });
+    expect(w.provider.requests).toHaveLength(0);
+    expect(w.store.creates).toBe(0);
+  });
+
+  it('abandons a request that has not finished in 30 seconds and counts it as failed, spacing the next try', async () => {
+    const w = world();
+    seed(w);
+    w.provider.then({ kind: 'hang' });
+    const pending = sessionFor(w).beat(ID, w.matches());
+    await flush();
+    expect(stored(w).inFlight).not.toBeNull();
+    await w.advance(30_000);
+    const reply = await pending;
+    const record = stored(w);
+    expect(w.provider.signals[0]?.aborted).toBe(true);
+    expect(record.run).toMatchObject({ notReadable: 1, lastKind: 'timeout', nextTryAtMs: 70_000 + 15_000 });
+    expect(record.counts.failures).toBe(1);
+    expect(record.counts.readable).toBe(0);
+    expect(record.inFlight).toBeNull();
+    expect(reply.view?.status).toBe('paused');
+  });
+
+  it('makes no second request while one is in flight, and the late first one still lands', async () => {
+    const w = world();
+    seed(w);
+    const gate = deferred<string>();
+    w.provider.then({ kind: 'gate', gate: gate.promise });
+    const session = sessionFor(w);
+    const first = session.beat(ID, w.matches());
+    await flush();
+    const second = await session.beat(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(1);
+    expect(second.view?.status).toBe('on');
+    gate.resolve(answerText());
+    await first;
+    expect(stored(w).counts.readable).toBe(1);
+  });
+
+  it('treats an answer that cannot be read as no answer: no tick, no turn kept, the lines go again after the spacing', async () => {
+    const w = world();
+    seed(w);
+    w.provider.then({ kind: 'answer', text: 'I could not decide.' });
+    const session = sessionFor(w);
+    await session.beat(ID, w.matches());
+    let record = stored(w);
+    expect(record.run).toMatchObject({ notReadable: 1, unreadable: 1, lastKind: 'unreadable' });
+    expect(record.counts).toMatchObject({ unreadable: 1, readable: 0 });
+    expect(record.turns).toEqual([]);
+    await w.advance(5_000);
+    await session.beat(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(1);
+    await w.advance(10_000);
+    await session.beat(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(2);
+    expect(JSON.stringify(w.provider.requests[1])).toContain(CALL[0]!.text);
+    record = stored(w);
+    expect(record.run.notReadable).toBe(0);
+    expect(record.counts.readable).toBe(1);
+  });
+
+  it('waits for the user after a refused key, and makes no request until the next try is asked for', async () => {
+    const w = world();
+    seed(w);
+    w.provider.then({ kind: 'fail', error: 'invalid-key' });
+    const session = sessionFor(w);
+    const reply = await session.beat(ID, w.matches());
+    expect(stored(w).run.lastKind).toBe('invalid-key');
+    expect(reply.view?.status).toBe('waiting-for-you');
+    await w.advance(3_600_000);
+    await session.beat(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(1);
+  });
+
+  it('catches every throw: a provider that crashes is a failed request of kind unknown, and the beat still replies', async () => {
+    const w = world();
+    seed(w);
+    w.provider.then({ kind: 'crash' });
+    const reply = await sessionFor(w).beat(ID, w.matches());
+    expect(stored(w).run).toMatchObject({ notReadable: 1, lastKind: 'unknown' });
+    expect(reply.view).not.toBeNull();
+  });
+
+  it('catches a store that fails to read, stores a failed outcome of kind unknown and never throws into the caller', async () => {
+    const w = world();
+    seed(w);
+    let broken = true;
+    const session = sessionFor(w, {
+      meetings: {
+        getMeeting: () => (broken ? Promise.reject(new Error('disk')) : Promise.resolve(structuredClone(w.meeting))),
+        listSegments: () => Promise.resolve(structuredClone(w.segments)),
+      },
+    });
+    const reply = await session.beat(ID, w.matches());
+    expect(reply.stop).toBe(false);
+    expect(w.provider.requests).toHaveLength(0);
+    expect(stored(w).run).toMatchObject({ notReadable: 1, lastKind: 'unknown' });
+    broken = false;
+  });
+
+  it('applies the meeting’s notes once, and only the notes block carries them', async () => {
+    const w = world();
+    seed(w);
+    w.notes = { version: 1, notes: { text: 'NOTES-SENTINEL: the club has two sizes.' } };
+    const session = sessionFor(w);
+    await session.beat(ID, w.matches());
+    const sent = JSON.stringify(w.provider.requests[0]);
+    expect(sent).toContain('NOTES-SENTINEL');
+    expect(stored(w).turns[0]?.brief).toEqual({ version: 1, kind: 'first' });
+    expect(JSON.stringify(stored(w))).not.toContain('NOTES-SENTINEL');
+  });
+});
+
+describe('FR-062: every send is checked at the moment of sending', () => {
+  it('makes no request with Coach’s setting off, and writes no failure', async () => {
+    const w = world();
+    seed(w);
+    w.settings.enabled = false;
+    await sessionFor(w).beat(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(0);
+    expect(stored(w).run.notReadable).toBe(0);
+    expect(stored(w).inFlight).toBeNull();
+  });
+
+  it('makes no request with no key', async () => {
+    const w = world();
+    seed(w);
+    w.settings.keyPresent = false;
+    await sessionFor(w).beat(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(0);
+  });
+
+  it('reads the setting and the key again just before it sends: one turned off in between stops the send, with no failure', async () => {
+    const w = world();
+    seed(w);
+    let reads = 0;
+    const session = sessionFor(w, {
+      coachSettings: () => {
+        reads += 1;
+        return Promise.resolve({ enabled: reads === 1, provider: 'openai' });
+      },
+    });
+    await session.beat(ID, w.matches());
+    expect(reads).toBeGreaterThanOrEqual(2);
+    expect(w.provider.requests).toHaveLength(0);
+    const record = stored(w);
+    expect(record.inFlight).toBeNull();
+    expect(record.run.notReadable).toBe(0);
+    expect(record.counts).toMatchObject({ failures: 0, readable: 0 });
+  });
+
+  it('stops the send when the key goes between the first read and the send', async () => {
+    const w = world();
+    seed(w);
+    let reads = 0;
+    const credentials = {
+      ...w.credentials,
+      status: () => {
+        reads += 1;
+        return Promise.resolve(reads === 1 ? { configured: true, hint: '1234' } : { configured: false });
+      },
+    };
+    await sessionFor(w, { credentials }).beat(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(0);
+    expect(stored(w).inFlight).toBeNull();
+  });
+
+  it('makes no request while consent is held, and none once it is declined', async () => {
+    const w = world({ segments: HELD_CALL });
+    seed(w);
+    const session = sessionFor(w);
+    const held = await session.beat(ID, w.matches());
+    expect(held.view?.status).toBe('hold');
+    expect(w.provider.requests).toHaveLength(0);
+    // The user's ruling is read by the next beat.
+    await w.store.update(
+      ID,
+      commandChange(() => ({ hostRuling: { answer: 'declined', hostLine: 'm1:mixed:6', answerLine: 'm1:mixed:7' } })),
+    );
+    const declined = await session.beat(ID, w.matches());
+    expect(declined).toMatchObject({ stop: true });
+    expect(w.provider.requests).toHaveLength(0);
+    expect(stored(w).consent.state).toBe('declined');
+  });
+});
+
+describe('what a command or Stop does while a request is in flight (T034, SC-012)', () => {
+  /** A beat whose request waits on a gate, with the session and the gate. */
+  async function inFlight(w: World, extra: Partial<CoachRecord> = {}) {
+    seed(w, extra);
+    const gate = deferred<string>();
+    w.provider.then({ kind: 'gate', gate: gate.promise });
+    const session = sessionFor(w);
+    const beat = session.beat(ID, w.matches());
+    await flush();
+    expect(stored(w).inFlight).not.toBeNull();
+    return { session, gate, beat };
+  }
+
+  it('coach/set off: stored as off, the request aborted, no failure, the run untouched, no request at the next beats', async () => {
+    const w = world();
+    const { session, gate, beat } = await inFlight(w);
+    await w.store.update(
+      ID,
+      commandChange(() => ({ switch: 'off', switchedOffAtMs: 40_000, inFlight: null })),
+    );
+    session.abandon(ID);
+    gate.resolve(answerText());
+    await beat;
+    const record = stored(w);
+    expect(w.provider.signals[0]?.aborted).toBe(true);
+    expect(record).toMatchObject({ switch: 'off', switchedOffAtMs: 40_000, inFlight: null });
+    expect(record.run).toMatchObject({ notReadable: 0, nextTryAtMs: null, lastKind: null, lastOutcomeAt: 0 });
+    expect(record.counts).toMatchObject({ failures: 0, readable: 0, unreadable: 0 });
+    expect(record.ticks.ticks['kite-size']).toBeUndefined();
+    for (let i = 0; i < 3; i += 1) {
+      await w.advance(15_000);
+      await session.beat(ID, w.matches());
+    }
+    expect(w.provider.requests).toHaveLength(1);
+  });
+
+  it('coach/set off then on: the late answer of the first request is dropped by its token, the next beat asks again', async () => {
+    const w = world();
+    seed(w);
+    // Two workers over one store: the first keeps a request in flight that ignores its signal and answers late.
+    const lateGate = deferred<string>();
+    w.provider.then({ kind: 'stubborn', gate: lateGate.promise });
+    const first = sessionFor(w);
+    const firstBeat = first.beat(ID, w.matches());
+    await flush();
+    const firstToken = stored(w).inFlight?.token;
+    expect(firstToken).toBeDefined();
+    await w.store.update(
+      ID,
+      commandChange(() => ({ switch: 'off', switchedOffAtMs: 40_000, inFlight: null })),
+    );
+    first.abandon(ID);
+    await w.store.update(
+      ID,
+      commandChange(() => ({ switch: 'on' })),
+    );
+    await firstBeat; // the first beat saw its own abandonment and wrote nothing
+    expect(stored(w).counts.readable).toBe(0);
+
+    w.provider.then({
+      kind: 'answer',
+      text: answerText({ done: [{ item: 'price', line: 'L5' }], slips: [], risks: [] }),
+    });
+    await w.advance(15_000);
+    await first.beat(ID, w.matches());
+    const record = stored(w);
+    expect(w.provider.requests).toHaveLength(2);
+    expect(record.ticks.ticks.price).toBeDefined();
+    expect(record.ticks.ticks['kite-size']).toBeUndefined();
+    expect(record.counts.readable).toBe(1);
+    lateGate.resolve(answerText());
+    await flush();
+    expect(stored(w).counts.readable).toBe(1);
+    expect(stored(w).ticks.ticks['kite-size']).toBeUndefined();
+  });
+
+  it('coach/doubt: a doubt marked dealt with during the request is still dealt with after it', async () => {
+    const w = world();
+    const doubt = {
+      key: 'm1:mixed:4 monthly price',
+      text: 'Worried about the monthly price.',
+      lineId: 'm1:mixed:4',
+      lineText: 'I am worried about the monthly price.',
+      atMs: 13_000,
+      dealtWith: false,
+    };
+    const base = freshRecord();
+    const { gate, beat } = await inFlight(w, { ticks: { ...base.ticks, doubts: [doubt] } });
+    await w.store.update(
+      ID,
+      commandChange(() => ({ doubt: { key: doubt.key, dealtWith: true } })),
+    );
+    gate.resolve(answerText());
+    await beat;
+    const record = stored(w);
+    expect(record.counts.readable).toBe(1);
+    expect(record.ticks.doubts.find((d) => d.key === doubt.key)?.dealtWith).toBe(true);
+    expect(record.ticks.ticks['kite-size']).toBeDefined();
+  });
+
+  it('coach/dismiss-slip: a dismissal made during the request is kept', async () => {
+    const w = world();
+    const { gate, beat } = await inFlight(w);
+    await w.store.update(
+      ID,
+      commandChange(() => ({ dismissedSlip: { entry: 'refund-window', lineId: 'm1:mixed:3' } })),
+    );
+    gate.resolve(answerText());
+    await beat;
+    expect(stored(w).dismissedSlip).toEqual({ entry: 'refund-window', lineId: 'm1:mixed:3' });
+    expect(stored(w).counts.readable).toBe(1);
+  });
+
+  it('coach/ruling: a ruling stored during the request is kept', async () => {
+    const w = world();
+    const { gate, beat } = await inFlight(w);
+    await w.store.update(
+      ID,
+      commandChange(() => ({ hostRuling: { answer: 'agreed', hostLine: 'L6', answerLine: 'L7' } })),
+    );
+    gate.resolve(answerText());
+    await beat;
+    expect(stored(w).hostRuling).toEqual({ answer: 'agreed', hostLine: 'L6', answerLine: 'L7' });
+  });
+
+  it('coach/retry: a retry asked for during the request is kept', async () => {
+    const w = world();
+    const { gate, beat } = await inFlight(w);
+    await w.store.update(
+      ID,
+      commandChange(() => ({ retryAskedAt: 12_345 })),
+    );
+    gate.resolve(answerText());
+    await beat;
+    expect(stored(w).retryAskedAt).toBe(12_345);
+  });
+
+  it('Stop: aborts the request without a failure, puts its lines in the one last check, closes the record once, and a late answer changes nothing', async () => {
+    const w = world();
+    const late = deferred<string>();
+    seed(w);
+    w.provider.then({ kind: 'stubborn', gate: late.promise }, { kind: 'answer', text: answerText() });
+    const session = sessionFor(w);
+    const beat = session.beat(ID, w.matches());
+    await flush();
+    ended(w);
+    await session.finish(ID, w.matches());
+    await beat;
+    const record = stored(w);
+    expect(w.provider.requests).toHaveLength(2);
+    expect(JSON.stringify(w.provider.requests[1])).toContain(CALL[0]!.text);
+    expect(record).toMatchObject({ phase: 'ended', inFlight: null, turns: [], unchecked: null });
+    expect(record.counts).toMatchObject({ failures: 0, unreadable: 0, readable: 1 });
+    expect(record.final?.lastCheck).toBe(true);
+    const snapshot = JSON.stringify(record);
+    late.resolve(answerText({ done: [{ item: 'price', line: 'L5' }], slips: [], risks: [] }));
+    await flush();
+    expect(JSON.stringify(stored(w))).toBe(snapshot);
+  });
+});
+
+describe('a restarted worker', () => {
+  it('continues the running record, closes nothing, clears a lost request without a failure and drops the old answer', async () => {
+    const w = world();
+    seed(w);
+    const late = deferred<string>();
+    w.provider.then({ kind: 'stubborn', gate: late.promise }, { kind: 'answer', text: answerText() });
+    // The old worker is gone with its timers: nothing of it fires again.
+    const old = sessionFor(w, { timers: { set: () => 0, clear: () => undefined } });
+    const oldBeat = old.beat(ID, w.matches());
+    await flush();
+    const lost = stored(w).inFlight;
+    expect(lost).not.toBeNull();
+
+    // The browser stopped the worker: a new session over the same store knows nothing of the request.
+    const fresh = sessionFor(w);
+    await fresh.beat(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(1); // not yet 40 s old: it may still be alive
+    expect(stored(w).phase).toBe('running');
+
+    await w.advance(41_000);
+    await fresh.beat(ID, w.matches());
+    const record = stored(w);
+    expect(w.provider.requests).toHaveLength(2);
+    expect(record).toMatchObject({ phase: 'running', counts: { failures: 0, readable: 1 } });
+    expect(record.run.notReadable).toBe(0);
+    expect(record.inFlight).toBeNull();
+
+    late.resolve(answerText({ done: [{ item: 'price', line: 'L5' }], slips: [], risks: [] }));
+    await oldBeat;
+    expect(stored(w).ticks.ticks.price).toBeUndefined();
+    expect(stored(w).counts.readable).toBe(1);
+  });
+});
+
+describe('the last check (Stop flow)', () => {
+  it('is one request with consent yes: every line checked, the record closed with its final state', async () => {
+    const w = world();
+    seed(w);
+    ended(w);
+    await sessionFor(w).finish(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(1);
+    const record = stored(w);
+    expect(record).toMatchObject({ phase: 'ended', turns: [], inFlight: null, unchecked: null });
+    expect(record.final?.lastCheck).toBe(true);
+    expect(record.final?.items.find((i) => i.id === 'kite-size')?.state).toBe('done');
+    expect(record.final?.items.find((i) => i.id === 'price')?.state).toBe('not-done');
+    expect(record.counts.readable).toBe(1);
+  });
+
+  it('is made once whatever asks for it: two Stop events, or Stop and the ended notice', async () => {
+    const w = world();
+    seed(w);
+    ended(w);
+    const session = sessionFor(w);
+    await Promise.all([session.finish(ID, w.matches()), session.finish(ID, w.matches())]);
+    await session.finish(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(1);
+    expect(stored(w).phase).toBe('ended');
+  });
+
+  it('ignores the limit and the failure pause, and nothing else', async () => {
+    const w = world();
+    seed(w, {
+      counts: { readable: READABLE_LIMIT, unreadable: 0, failures: 0, dropped: 0, ignored: 0, withdrawn: 0 },
+      run: { notReadable: 10, unreadable: 0, lastKind: 'network', nextTryAtMs: 1e9, lastOutcomeAt: 5 },
+    });
+    ended(w);
+    await sessionFor(w).finish(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(1);
+    expect(stored(w).unchecked).toBeNull();
+  });
+
+  const refusals: [string, (w: World) => void, UncheckedWhy, number][] = [
+    ['the switch is off', (w) => seed(w, { switch: 'off', switchedOffAtMs: 20_000 }), 'off', 20_000],
+    [
+      'Coach’s setting is off',
+      (w) => {
+        seed(w);
+        w.settings.enabled = false;
+      },
+      'off',
+      0,
+    ],
+    [
+      'no key is saved',
+      (w) => {
+        seed(w);
+        w.settings.keyPresent = false;
+      },
+      'no-key',
+      0,
+    ],
+    [
+      'consent is held for the user’s ruling',
+      (w) => seed(w, { consent: { state: 'hold', sinceMs: 25_000, hostLine: 'm1:mixed:6', answerLine: 'm1:mixed:7' } }),
+      'held',
+      25_000,
+    ],
+    [
+      'the other party declined',
+      (w) =>
+        seed(w, { consent: { state: 'declined', sinceMs: 25_000, hostLine: 'm1:mixed:6', answerLine: 'm1:mixed:7' } }),
+      'declined',
+      25_000,
+    ],
+  ];
+  it.each(refusals)(
+    'is not made when %s: nothing is sent and the record says why',
+    async (_name, arrange, why, fromMs) => {
+      const w = world();
+      arrange(w);
+      ended(w);
+      await sessionFor(w).finish(ID, w.matches());
+      expect(w.provider.requests).toHaveLength(0);
+      const record = stored(w);
+      expect(record).toMatchObject({ phase: 'ended', turns: [], inFlight: null });
+      expect(record.unchecked).toEqual({ fromMs, why });
+      expect(record.final?.lastCheck).toBe(false);
+      expect(record.final?.items.every((i) => i.state === 'done' || i.state === 'not-checked')).toBe(true);
+    },
+  );
+
+  it('is cut off at 20 seconds, once, and the record is closed as failed from the last checked time', async () => {
+    const w = world();
+    seed(w, { checkedUntilMs: 9_000 });
+    ended(w);
+    w.provider.then({ kind: 'hang' });
+    const done = sessionFor(w).finish(ID, w.matches());
+    await flush();
+    expect(stored(w).phase).toBe('closing');
+    await w.advance(19_000);
+    expect(stored(w).phase).toBe('closing');
+    await w.advance(1_000);
+    await done;
+    const record = stored(w);
+    expect(w.provider.requests).toHaveLength(1);
+    expect(record.phase).toBe('ended');
+    expect(record.unchecked).toEqual({ fromMs: 9_000, why: 'failed' });
+    expect(record.final?.items.every((i) => i.state !== 'not-done')).toBe(true);
+  });
+
+  it('a failed last check is closed as failed, and is not tried again', async () => {
+    const w = world();
+    seed(w);
+    ended(w);
+    w.provider.then({ kind: 'fail', error: 'overloaded' });
+    const session = sessionFor(w);
+    await session.finish(ID, w.matches());
+    await session.finish(ID, w.matches());
+    await session.beat(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(1);
+    expect(stored(w).unchecked?.why).toBe('failed');
+  });
+
+  it('is not made for a record with nothing new to say, and the call counts as checked to its end', async () => {
+    const w = world();
+    seed(w);
+    const session = sessionFor(w);
+    await session.beat(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(1);
+    ended(w);
+    await session.finish(ID, w.matches());
+    expect(w.provider.requests).toHaveLength(1);
+    expect(stored(w).unchecked).toBeNull();
+    expect(stored(w).final?.items.find((i) => i.id === 'price')?.state).toBe('not-done');
+  });
+});
+
+describe('a record stuck in `closing` never sends (FR-051, FR-062, SC-014)', () => {
+  const closing = (w: World) =>
+    seed(w, {
+      phase: 'closing',
+      closingAt: 60_000,
+      checkedUntilMs: 12_000,
+      turns: [{ contextBlock: 'x', sentLines: {}, question: 'q', brief: null, answer: 'a' }],
+    });
+
+  it('closeStale closes it as interrupted, removes the conversation and calls no provider, setting and key present', async () => {
+    const w = world();
+    closing(w);
+    ended(w);
+    await sessionFor(w).closeStale(ID);
+    const record = stored(w);
+    expect(record).toMatchObject({ phase: 'ended', turns: [], inFlight: null });
+    expect(record.unchecked).toEqual({ fromMs: 12_000, why: 'interrupted' });
+    expect(w.provider.requests).toHaveLength(0);
+  });
+
+  it.each([
+    ['setting on and key present', {}],
+    ['the setting turned off since', { enabled: false }],
+    ['the key removed since', { keyPresent: false }],
+  ])('a beat that meets it closes it and replies stop, with %s', async (_name, change) => {
+    const w = world();
+    closing(w);
+    Object.assign(w.settings, change);
+    const reply = await sessionFor(w).beat(ID, w.matches());
+    expect(reply.stop).toBe(true);
+    expect(stored(w)).toMatchObject({ phase: 'ended', turns: [] });
+    expect(stored(w).unchecked?.why).toBe('interrupted');
+    expect(w.provider.requests).toHaveLength(0);
+  });
+
+  it('a new session over the same store closes it as soon as anything for that meeting reaches it', async () => {
+    const w = world();
+    closing(w);
+    ended(w);
+    const view = await (async () => {
+      const session = sessionFor(w);
+      await session.closeStale(ID);
+      return session.view(ID);
+    })();
+    expect(view?.status).toBe('ended');
+    expect(view?.unchecked?.why).toBe('interrupted');
+    expect(w.provider.requests).toHaveLength(0);
+  });
+
+  it('leaves a closing record alone while this worker is making its last check, until 30 seconds have passed', async () => {
+    const w = world();
+    seed(w);
+    ended(w);
+    w.provider.then({ kind: 'hang' });
+    const session = sessionFor(w);
+    const finish = session.finish(ID, w.matches());
+    await flush();
+    await w.advance(10_000);
+    await session.closeStale(ID);
+    expect(stored(w).phase).toBe('closing');
+    await w.advance(10_000);
+    await finish;
+    expect(stored(w).phase).toBe('ended');
+  });
+
+  it('closes a running record whose meeting has ended and is not the running one (a crash), as interrupted', async () => {
+    const w = world();
+    seed(w, { checkedUntilMs: 7_000 });
+    ended(w);
+    await sessionFor(w).closeStale(ID);
+    expect(stored(w).unchecked).toEqual({ fromMs: 7_000, why: 'interrupted' });
+    expect(w.provider.requests).toHaveLength(0);
+  });
+
+  it('never closes the running meeting’s record for the worker having restarted', async () => {
+    const w = world();
+    seed(w);
+    await sessionFor(w).closeStale(ID);
+    expect(stored(w).phase).toBe('running');
+  });
+
+  it('closeOpen closes every open record, sending nothing, and leaves one whose last check this worker is making', async () => {
+    const w = world();
+    seed(w);
+    w.store.map.set('m2', { ...freshRecord(), meetingId: 'm2', phase: 'closing', closingAt: 1 });
+    w.store.map.set('m3', { ...freshRecord(), meetingId: 'm3', phase: 'ended' });
+    const session = sessionFor(w);
+    await session.closeOpen();
+    expect(w.provider.requests).toHaveLength(0);
+    expect(stored(w, 'm1')).toMatchObject({ phase: 'ended' });
+    expect(stored(w, 'm2')).toMatchObject({ phase: 'ended' });
+    expect(stored(w, 'm2').unchecked?.why).toBe('interrupted');
+  });
+});
+
+describe('what reaches the provider and the log (FR-017, FR-054)', () => {
+  it('is the instruction, the checklist’s ids, who and descriptions, the described never-say entries, the lines, the notes and nothing else', async () => {
+    const w = world();
+    seed(w);
+    w.notes = { version: 1, notes: { text: 'NOTES-SENTINEL' } };
+    await sessionFor(w).beat(ID, w.matches());
+    const request = w.provider.requests[0]!;
+    const text = JSON.stringify(request);
+    expect(request.system).toBe(COACH_PROMPT);
+    for (const wanted of [
+      'kite-size',
+      'The other party says which size of kite they fly',
+      'The host names another member.',
+      'NOTES-SENTINEL',
+      CALL[2]!.text,
+    ])
+      expect(text).toContain(wanted);
+    // Never: patterns, labels, approved lines, the consent patterns, a key, Ask's words.
+    for (const never of [
+      '(?!30',
+      'refund-window',
+      'Refund window',
+      'within 30 days of your first payment',
+      'all right|alright',
+      'sk_',
+      'Authorization',
+      'apiKey',
+    ])
+      expect(text, never).not.toContain(never);
+    expect(Object.keys(request).sort()).toEqual(['maxOutputTokens', 'model', 'system', 'turns']);
+  });
+
+  it('log lines hold counts, kinds, model ids and timings and never a line, a checklist text, the notes or an answer', async () => {
+    const w = world();
+    seed(w);
+    w.notes = { version: 1, notes: { text: 'NOTES-SENTINEL' } };
+    w.provider.then({
+      kind: 'answer',
+      text: answerText({ done: [], slips: [], risks: [{ text: 'RISK-SENTINEL words', line: 'L4' }] }),
+    });
+    const session = sessionFor(w);
+    await session.beat(ID, w.matches());
+    w.provider.then({ kind: 'fail', error: 'rate-limited' });
+    await w.advance(15_000);
+    ended(w);
+    await session.finish(ID, w.matches());
+    const logged = JSON.stringify(w.log);
+    expect(w.log.length).toBeGreaterThan(0);
+    expect(logged).toContain('coach');
+    for (const secret of [
+      'NOTES-SENTINEL',
+      'RISK-SENTINEL',
+      'refund',
+      'worried',
+      'twelve dollars',
+      'kite-size',
+      'The host names',
+      'Kite club',
+    ])
+      expect(logged, secret).not.toContain(secret);
+  });
+
+  it('the module imports nothing that runs a checklist pattern', () => {
+    const source = readFileSync(
+      new URL('../../../src/entrypoints/background/coach-session.ts', import.meta.url),
+      'utf8',
+    );
+    // Types only may come from match.ts: a value import of any of these would run a pattern in the service worker.
+    for (const banned of [
+      'coach/match',
+      'parseChecklist\\b',
+      'compilePattern',
+      'patternMatches',
+      'approvedLineClashes',
+      'stressCheck',
+      'createMatchWorker',
+      'createCheckWorker',
+    ])
+      expect(source, banned).not.toMatch(new RegExp(`^import\\s+(?!type\\b)[^;]*${banned}`, 'm'));
+  });
+});

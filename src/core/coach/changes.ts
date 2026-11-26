@@ -18,7 +18,18 @@ export const BEAT_FIELDS = [
   'turns',
   'inFlight',
 ] as const;
-export const COMMAND_FIELDS = ['switch', 'switchedOffAtMs', 'hostRuling', 'retryAskedAt', 'dismissedSlip'] as const;
+/**
+ * A command's fields. `inFlight` is there only to be cleared: switching Coach off clears the request in flight in the same
+ * update, so that switching it on again cannot let that request's late answer be applied (research R15).
+ */
+export const COMMAND_FIELDS = [
+  'switch',
+  'switchedOffAtMs',
+  'hostRuling',
+  'retryAskedAt',
+  'dismissedSlip',
+  'inFlight',
+] as const;
 export const STOP_FIELDS = ['phase', 'closingAt', 'unchecked', 'final', 'turns', 'inFlight'] as const;
 
 type BeatField = (typeof BEAT_FIELDS)[number];
@@ -27,7 +38,11 @@ type StopField = (typeof STOP_FIELDS)[number];
 
 export type BeatPatch = Partial<Pick<CoachRecord, BeatField>>;
 /** A command's one write into the ticks: a doubt's `dealtWith`, which the user alone sets. */
-export type CommandPatch = Partial<Pick<CoachRecord, CommandField>> & { doubt?: { key: string; dealtWith: boolean } };
+export type CommandPatch = Partial<Omit<Pick<CoachRecord, CommandField>, 'inFlight'>> & {
+  /** Only ever cleared by a command. */
+  inFlight?: null;
+  doubt?: { key: string; dealtWith: boolean };
+};
 export type StopPatch = Partial<Pick<CoachRecord, StopField>>;
 
 /** What a patch `P` may be: its own fields, and any key outside them typed `never`, so a literal that names one does not compile. */
@@ -53,6 +68,8 @@ function merge(
   for (const [field, value] of Object.entries(patch)) {
     if (value === undefined) continue;
     if (!allowed.includes(field)) throw new Error(`A ${owner}'s change may not write "${field}".`);
+    if (owner === 'command' && field === 'inFlight' && value !== null)
+      throw new Error(`A command's change may only clear "inFlight".`);
     if (same(record[field as keyof CoachRecord], value)) continue;
     next = { ...next, [field]: value };
     changed = true;
@@ -89,4 +106,14 @@ export function commandChange<P extends CommandPatch & Only<P, CommandField | 'd
       return { ...base, ticks: { ...base.ticks, doubts } };
     },
   };
+}
+
+/** The beat's fields of a whole record, as a patch: what `prepareBeat` and `completeBeat` change, without the rest. */
+export function beatPatchOf(record: CoachRecord): BeatPatch {
+  return Object.fromEntries(BEAT_FIELDS.map((f) => [f, record[f]]));
+}
+
+/** Stop's fields of a whole record, as a patch: what `closeRecord` changes. */
+export function stopPatchOf(record: CoachRecord): StopPatch {
+  return Object.fromEntries(STOP_FIELDS.map((f) => [f, record[f]]));
 }

@@ -200,6 +200,30 @@ export function prepareBeat(record: CoachRecord, input: BeatInput): PreparedBeat
   };
 }
 
+/**
+ * Why a last check was not made, in the words of the record's `unchecked.why` (data-model.md). `nothing-new` is no
+ * refusal at all: every line was already checked, so the call counts as checked to its end and the answer is null. A
+ * refusal that should not arise in the Stop flow reads as `interrupted`, never as a call checked to its end.
+ */
+export function uncheckedWhyOf(refusal: RequestRefusal | 'nothing-new' | null): UncheckedWhy | null {
+  switch (refusal) {
+    case 'nothing-new':
+    case null:
+      return null;
+    case 'switch-off':
+    case 'setting-off':
+      return 'off';
+    case 'no-key':
+      return 'no-key';
+    case 'held':
+      return 'held';
+    case 'declined':
+      return 'declined';
+    default:
+      return 'interrupted';
+  }
+}
+
 /** How a request ended. `aborted` is Coach turned off or the meeting stopped: it changes nothing (FR-061). */
 export type BeatOutcome =
   | { kind: 'answer'; text: string; usage: ChatUsage | null }
@@ -215,6 +239,28 @@ const addUsage = (a: ChatUsage, b: ChatUsage | null): ChatUsage =>
         cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
         cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
       };
+
+/**
+ * A failure that belongs to no request, such as an error in the beat's own work (the service worker's reads or its own
+ * code): the beat's run grows and the next try is spaced, as for a failed request (FR-046). Changes only the beat's
+ * fields, only while the meeting runs and Coach is on; an abandoned meeting is never marked failed.
+ */
+export function failBeat(record: CoachRecord, kind: Exclude<RunKind, 'unreadable'>, nowMs: number): CoachRecord {
+  if (record.phase !== 'running' || record.switch !== 'on') return record;
+  const count = record.run.notReadable + 1;
+  return {
+    ...record,
+    counts: { ...record.counts, failures: record.counts.failures + 1 },
+    run: {
+      notReadable: count,
+      unreadable: record.run.unreadable,
+      lastKind: kind,
+      nextTryAtMs: nowMs + RETRY_SPACING_MS[Math.min(count, RETRY_SPACING_MS.length) - 1]!,
+      lastOutcomeAt: nowMs,
+    },
+    inFlight: null,
+  };
+}
 
 /**
  * Applies how a request ended, on the record as it now is. A result for a request that is no longer the record's current
