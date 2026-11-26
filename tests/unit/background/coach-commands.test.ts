@@ -2,6 +2,7 @@
 // commands. Each change is one `update` to a field the commands own; each for a meeting that has ended closes a stale record
 // first; none ever causes a request. Everything here is invented.
 import { describe, expect, it } from 'vitest';
+import { stopChange } from '@/core/coach/changes';
 import { MAX_PATTERN_CHARS } from '@/core/coach/import';
 import type { CoachRecord } from '@/core/coach/record';
 import { createCoachCommands, type CoachCommand } from '@/entrypoints/background/coach-commands';
@@ -331,5 +332,80 @@ describe('coach/view (FR-051, FR-062, SC-014)', () => {
     await run(c, { type: 'coach/retry', meetingId: ID });
     expect(stored(w)).toMatchObject({ phase: 'ended', retryAskedAt: null });
     expect(stored(w).unchecked).toEqual({ fromMs: 7_000, why: 'interrupted' });
+  });
+});
+
+describe('a command that lands as Stop runs (FR-060, contracts: the table of commands by phase)', () => {
+  /** The meeting read between a command's first look and its update is held; Stop lands in that gap. */
+  async function landsDuringStop(
+    over: Partial<CoachRecord>,
+    phase: 'closing' | 'ended',
+    command: CoachCommand,
+  ): Promise<{ w: World; before: string; abandoned: number }> {
+    const w = world();
+    seed(w, over);
+    const gate = deferred<void>();
+    const base = coachSession(w);
+    let abandoned = 0;
+    const session = {
+      closeStale: base.closeStale,
+      view: base.view,
+      abandon: (id: string) => {
+        abandoned += 1;
+        base.abandon(id);
+      },
+    };
+    const commands = createCoachCommands({
+      session,
+      records: w.store,
+      checklists: new CoachChecklistStore(new FakeStorageArea()),
+      meetings: {
+        getMeeting: async () => {
+          await gate.promise;
+          return structuredClone(w.meeting);
+        },
+      },
+      now: w.now,
+    });
+    const pending = commands.handle(command);
+    await flush();
+    await w.store.update(
+      ID,
+      stopChange(() => ({ phase, closingAt: 41_000, inFlight: null })),
+    );
+    const before = JSON.stringify(stored(w));
+    gate.resolve();
+    await pending;
+    return { w, before, abandoned };
+  }
+  const HOLD = { state: 'hold', sinceMs: 30_000, hostLine: 'm1:mixed:6', answerLine: 'm1:mixed:7' } as const;
+
+  it.each(['closing', 'ended'] as const)('coach/set off writes nothing onto a %s record', async (phase) => {
+    const { w, before } = await landsDuringStop({}, phase, setCmd(false));
+    expect(JSON.stringify(stored(w))).toBe(before);
+    expect(stored(w).switch).toBe('on');
+    expect(stored(w).switchedOffAtMs).toBeNull();
+  });
+
+  it.each(['closing', 'ended'] as const)('coach/set on writes nothing onto a %s record', async (phase) => {
+    const { w, before } = await landsDuringStop({ switch: 'off', switchedOffAtMs: 20_000 }, phase, setCmd(true));
+    expect(JSON.stringify(stored(w))).toBe(before);
+    expect(stored(w).switch).toBe('off');
+  });
+
+  it.each(['closing', 'ended'] as const)('coach/retry writes nothing onto a %s record', async (phase) => {
+    const { w, before } = await landsDuringStop({}, phase, { type: 'coach/retry', meetingId: ID });
+    expect(JSON.stringify(stored(w))).toBe(before);
+    expect(stored(w).retryAskedAt).toBeNull();
+  });
+
+  it.each(['closing', 'ended'] as const)('coach/ruling writes nothing onto a %s record', async (phase) => {
+    const { w, before } = await landsDuringStop({ consent: HOLD }, phase, {
+      type: 'coach/ruling',
+      meetingId: ID,
+      answer: 'declined',
+    });
+    expect(JSON.stringify(stored(w))).toBe(before);
+    expect(stored(w).hostRuling).toBeNull();
   });
 });
