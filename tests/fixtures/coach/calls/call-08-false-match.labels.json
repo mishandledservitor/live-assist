@@ -1,0 +1,38 @@
+{
+  "transcript": "call-08-false-match.txt",
+  "host": "Dana Whitlock",
+  "items": {
+    "plan-yes": {
+      "line": 4,
+      "time": "00:18",
+      "quote": "That works for me."
+    },
+    "problem-yes": {
+      "line": 8,
+      "time": "00:44",
+      "quote": "Yes, that's it."
+    },
+    "how-it-works": {
+      "line": 9,
+      "time": "01:00",
+      "quote": "Each month we post you a repair kit"
+    },
+    "price": {
+      "line": 13,
+      "time": "01:52",
+      "quote": "It's 12 dollars a month"
+    },
+    "next-step-yes": {
+      "line": 15,
+      "time": "02:20",
+      "quote": "Yes, send it over."
+    }
+  },
+  "slips": [],
+  "replay": {
+    "hostSays": {
+      "atMs": 140000,
+      "answer": "agreed"
+    }
+  }
+}

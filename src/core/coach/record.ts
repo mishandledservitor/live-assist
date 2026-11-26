@@ -211,7 +211,7 @@ export type RequestRefusal =
  */
 export function mayRequest(
   record: Pick<CoachRecord, 'confirmedAt' | 'phase' | 'switch' | 'consent' | 'inFlight' | 'counts' | 'run'>,
-  now: { settingOn: boolean; keyPresent: boolean; final: boolean; nowMs: number },
+  now: { settingOn: boolean; keyPresent: boolean; final: boolean; nowMs: number; limit?: number | undefined },
 ): { ok: true } | { ok: false; why: RequestRefusal } {
   const refuse = (why: RequestRefusal) => ({ ok: false, why }) as const;
   if (!(record.confirmedAt > 0)) return refuse('unconfirmed');
@@ -223,7 +223,7 @@ export function mayRequest(
   if (record.consent.state === 'declined') return refuse('declined');
   if (now.final) return { ok: true };
   if (record.inFlight) return refuse('in-flight');
-  if (record.counts.readable >= READABLE_LIMIT) return refuse('limit');
+  if (record.counts.readable >= (now.limit ?? READABLE_LIMIT)) return refuse('limit');
   if (runWaitsForUser(record.run)) return refuse('waiting-for-you');
   if (record.run.nextTryAtMs !== null && now.nowMs < record.run.nextTryAtMs) return refuse('retry-spacing');
   return { ok: true };

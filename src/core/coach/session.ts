@@ -5,7 +5,7 @@
 import type { ChatUsage } from '../chat/provider';
 import type { Meeting, TranscriptSegment } from '../transcript/model';
 import { parseCoachAnswer } from './answer';
-import { checkConsent, type ConsentState } from './consent';
+import { checkConsent, type ConsentState, type HostRuling } from './consent';
 import { dueStates } from './due';
 import { coachLines, type CoachLine } from './lines';
 import type { LineMatches } from './match';
@@ -42,6 +42,13 @@ export interface BeatInput {
   keyPresent: boolean;
   /** A fresh token for the request, if one is made; the result is applied only while it is still the record's own. */
   token: string;
+  /** Readable answers allowed; the extension never sets it (360). The replay harness's `--limit`. */
+  limit?: number | undefined;
+  /**
+   * The replay harness on a call held before the confirmation existed: consent is 022's rule (the notice sentence, then
+   * a yes) and not the confirmation at Start. Absent in the extension, where the confirmation always exists.
+   */
+  lineMode?: { assumeConsent: boolean; hostSays?: HostRuling | undefined } | undefined;
 }
 
 /** A request the step wants made, with what `completeBeat` needs to apply its answer. Held in memory, never stored. */
@@ -60,14 +67,30 @@ export interface PreparedBeat {
   request: BeatRequest | null;
   /** Why there is no request: a refusal of `mayRequest`, or `nothing-new`. Null when there is one. */
   refusal: RequestRefusal | 'nothing-new' | null;
+  /** The consent state this beat read, as the check gave it (the harness reports it). */
+  consentState: ConsentState;
+  /** The state was assumed as a yes because the harness was told to (`lineMode.assumeConsent`). */
+  consentAssumed: boolean;
 }
 
 const YES_AT_START: ConsentState = { status: 'yes', hostLine: null, answerLine: null, by: 'start' };
+
+const YES_NONE: ConsentState = { status: 'yes', hostLine: null, answerLine: null, by: 'none' };
 
 function recordConsent(state: ConsentState): RecordConsent {
   if (state.status === 'hold' || state.status === 'declined')
     return { state: state.status, sinceMs: state.sinceMs, hostLine: state.hostLine, answerLine: state.answerLine };
   return { state: 'yes', sinceMs: null, hostLine: null, answerLine: null };
+}
+
+/** 022's states as the record holds them: a no is a decline, and everything short of a yes holds the requests. */
+function recordConsentOfLines(state: ConsentState): RecordConsent {
+  if (state.status === 'yes') return recordConsent(state);
+  if (state.status === 'no')
+    return { state: 'declined', sinceMs: null, hostLine: state.hostLine, answerLine: state.answerLine };
+  if (state.status === 'waiting') return { state: 'hold', sinceMs: null, hostLine: null, answerLine: null };
+  const answerLine = state.status === 'unclear' ? state.answerLine : null;
+  return { state: 'hold', sinceMs: null, hostLine: state.hostLine, answerLine };
 }
 
 /**
@@ -82,18 +105,26 @@ export function prepareBeat(record: CoachRecord, input: BeatInput): PreparedBeat
   const patternsOff = [...new Set([...record.patternsOff, ...input.matches.off])];
 
   // Consent: declined is final; otherwise it follows the lines and the user's ruling on the pair (FR-014).
-  const consent: RecordConsent =
-    record.consent.state === 'declined'
-      ? record.consent
-      : recordConsent(
-          checkConsent(checklist, lines, {
-            asked: consentOff ? [] : input.matches.asked,
-            confirmedAtStart: true,
-            hostRuling: record.hostRuling,
-          }),
-        );
+  const asked = consentOff ? [] : input.matches.asked;
+  let gate: ConsentState;
+  let consentAssumed = false;
+  let consent: RecordConsent = record.consent;
+  if (input.lineMode) {
+    const checked = checkConsent(checklist, lines, { asked, hostRuling: input.lineMode.hostSays });
+    consentAssumed =
+      input.lineMode.assumeConsent && checked.status === 'waiting' && lines.some((l) => l.role === 'other');
+    gate = consentAssumed ? YES_NONE : checked;
+    if (record.consent.state !== 'declined') consent = recordConsentOfLines(gate);
+  } else if (record.consent.state === 'declined') {
+    // Final: whatever the lines say now.
+    const { hostLine, answerLine, sinceMs } = record.consent;
+    gate = { status: 'declined', hostLine: hostLine ?? '', answerLine: answerLine ?? '', sinceMs: sinceMs ?? 0 };
+  } else {
+    gate = checkConsent(checklist, lines, { asked, confirmedAtStart: true, hostRuling: record.hostRuling });
+    consent = recordConsent(gate);
+  }
 
-  let ticks = applyConsent(record.ticks, checklist, YES_AT_START, lines, 0, true);
+  let ticks = applyConsent(record.ticks, checklist, gate, lines, input.lineMode ? input.nowMs : 0, !input.lineMode);
   const before = Object.keys(ticks.ticks).length;
   ticks = rejudge(ticks, lines);
   const withdrawn = before - Object.keys(ticks.ticks).length;
@@ -139,25 +170,28 @@ export function prepareBeat(record: CoachRecord, input: BeatInput): PreparedBeat
     keyPresent: input.keyPresent,
     final: input.final,
     nowMs: input.nowMs,
+    limit: input.limit,
   });
-  if (!may.ok) return { record: next, request: null, refusal: may.why };
+  const read = { consentState: gate, consentAssumed };
+  if (!may.ok) return { record: next, request: null, refusal: may.why, ...read };
 
-  const asked = [...ticks.rejudge];
+  const toJudge = [...ticks.rejudge];
   const built = buildCoachRequest({
     model: record.model,
     hostName: input.meeting.userName,
     checklist,
     lines,
     earlier: next.turns,
-    consent: YES_AT_START,
-    rejudge: asked,
+    consent: gate.status === 'yes' ? gate : YES_AT_START,
+    rejudge: toJudge,
     brief: input.notes ?? undefined,
   });
-  if (!built) return { record: next, request: null, refusal: 'nothing-new' };
+  if (!built) return { record: next, request: null, refusal: 'nothing-new', ...read };
   return {
     record: { ...next, inFlight: { token: input.token, since: input.nowMs } },
-    request: { built, token: input.token, asked, lines, final: input.final },
+    request: { built, token: input.token, asked: toJudge, lines, final: input.final },
     refusal: null,
+    ...read,
   };
 }
 

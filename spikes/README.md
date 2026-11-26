@@ -101,3 +101,16 @@ pnpm eval:coach --input <labels folder> --checklist <file> --output <folder> --p
 ```
 
 `--speed 1` (the default) takes as long as the calls do, so the provider sees the real pacing; `--speed 0` does not wait between beats and gives the same call clock. `--assume-consent` is for calls held before the transcript notice existed: without it such a call sends nothing, which is the rule working. Record a real run in `specs/022-coach-proof/manual-check.md` as pass or fail with the date and nothing about the calls.
+
+### What 023 adds to the replay
+
+The replay now runs the beat the extension runs (`src/core/coach/session.ts`: the same checks, the same rules for what is sent and what counts as a failure), so a result here is a result of the extension's logic. Every flag and label file above works as before; a version-1 checklist and a label file with no `unsure` fields run unchanged.
+
+- `--confirmed-at-start`: consent is yes from the first moment, as after the confirmation at Start, and the notice point is ticked by that confirmation and by nothing else. Only the notice sentence followed by a plain no holds the requests (a `hostSays` label then plays the user's answer). Without it, 022's rule stands: the notice sentence and a yes. `--assume-consent` is unaffected.
+- `--limit <n>`: readable answers allowed before the last check; the extension's limit is 360.
+- `--fail-last-check`: the one last request at the call's end fails, so what it would have ticked is reported as not checked.
+- The last check is made at the call's end, as at Stop. The score gives each must-hit point's due point (`mustHit`: `dueBy`, `overdueAtSeconds`, `doneBy`; replaces `mustHitOverdue`), `checkedUntilSeconds` and `notChecked` per call. A point due by the end is never overdue; it is done or not done at the end of the call, or not checked.
+- A request that fails or whose answer cannot be read is tried again no sooner than 15, 30, 60, then 120 seconds later, and an unreadable answer keeps no turn and does not use the limit.
+- A label file may name its checklist among the invented fixtures: `"checklist": "checklist-v2.json"`. Real runs keep using `--checklist`.
+- The invented calls 06 (a point due by the end, a point said late, descriptions that say what does not count), 07 (90 minutes, written by `tests/fixtures/coach/generate-long-call.ts` from a seed) and 08 (a false match of the notice sentence mid-call, for `--confirmed-at-start`) join the five of 022. The long call shows that the counting works; it says nothing about how often a real model asks (task T037 measures that on a real call).
+

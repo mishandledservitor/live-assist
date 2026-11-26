@@ -14,12 +14,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parseChecklist, type Checklist } from '@/core/coach/checklist';
+import { generateLongCall, LONG_CALL_NAME } from '../../fixtures/coach/generate-long-call';
 import { defaultModel } from '@/core/chat/models';
 import { ATTRIBUTION } from '@/core/speakers/attribution';
 import { createFakeCoachProvider } from '../../../spikes/lib/coach-fake';
 import {
   buildTimeline,
   checkoutRoots,
+  fixtureChecklistName,
   loadLabels,
   parseCoachArgs,
   parseTranscript,
@@ -36,10 +38,18 @@ const ROOT = join(import.meta.dirname, '../../..');
 const FIXTURES = join(ROOT, 'tests/fixtures/coach');
 const DEADLINE = ATTRIBUTION.RESOLVE_DEADLINE_MS;
 
-function checklist(): Checklist {
-  const result = parseChecklist(JSON.parse(readFileSync(join(FIXTURES, 'checklist.json'), 'utf8')));
+function checklist(file = 'checklist.json'): Checklist {
+  const result = parseChecklist(JSON.parse(readFileSync(join(FIXTURES, file), 'utf8')));
   if (!result.ok) throw new Error(result.errors.join('; '));
   return result.checklist;
+}
+
+/** The checklist a label file names among the fixtures, or the first one. */
+function checklistOf(name: string): Checklist {
+  const raw = JSON.parse(readFileSync(join(FIXTURES, 'calls', `${name}.labels.json`), 'utf8')) as {
+    checklist?: string;
+  };
+  return checklist(raw.checklist ?? 'checklist.json');
 }
 
 function load(name: string): { transcript: TranscriptLine[]; labels: CallLabels } {
@@ -48,7 +58,7 @@ function load(name: string): { transcript: TranscriptLine[]; labels: CallLabels 
   };
   const transcript = parseTranscript(readFileSync(join(FIXTURES, 'calls', raw.transcript), 'utf8'));
   if (!transcript) throw new Error(`${name}: not a transcript`);
-  return { transcript, labels: loadLabels(raw, transcript, checklist()) };
+  return { transcript, labels: loadLabels(raw, transcript, checklistOf(name)) };
 }
 
 const OPTIONS: ReplayOptions = {
@@ -63,7 +73,7 @@ const OPTIONS: ReplayOptions = {
 
 async function replay(name: string, over: Partial<ReplayOptions> = {}, failOn: number[] = []) {
   const { transcript, labels } = load(name);
-  const list = checklist();
+  const list = checklistOf(name);
   const options = { ...OPTIONS, ...over };
   const timeline = buildTimeline(transcript, labels, options);
   const provider = createFakeCoachProvider({ checklist: list, labels, refOf: timeline.refOf, failOn });
@@ -417,7 +427,7 @@ describe('replayCall: the rules of the beat', () => {
     expect(c.score.items.map((i) => i.ticked)).toEqual(a.score.items.map((i) => i.ticked));
   });
 
-  it('records a provider failure, goes on at the next beat and sends the failed lines again', async () => {
+  it('records a provider failure, goes on after the retry spacing and sends the failed lines again', async () => {
     const { score, requests } = await replay('call-03-slip-in-words', {}, [1]);
     expect(score.failures).toBe(1);
     expect(requests[0]!.failed).toBe(true);
@@ -459,7 +469,7 @@ describe('replayCall: the rules of the beat', () => {
     expect((await run(false)).score).toMatchObject({
       requests: 0,
       consent: 'waiting',
-      mustHitOverdue: [{ item: 'notice', atSeconds: 135 }],
+      mustHit: [{ item: 'notice', dueBy: 2, overdueAtSeconds: 135, doneBy: 'not-done' }],
     });
     const assumed = await run(true);
     expect(assumed.score.requests).toBeGreaterThan(0);
@@ -514,6 +524,9 @@ describe('the score file', () => {
         beatMs: 15_000,
         othersRate: 0,
         reviseRate: 0,
+        confirmedAtStart: false,
+        limit: 360,
+        failLastCheck: false,
       },
       calls: runs.map((r) => r.score),
       totals,
@@ -522,5 +535,317 @@ describe('the score file', () => {
     for (const run of runs)
       for (const line of run.transcript) if (line.text.split(' ').length > 3) expect(text).not.toContain(line.text);
     expect(renderScore(file)).toContain('| call-02-late-label | help-yes | missed | yes | 13 |');
+  });
+});
+
+// 023 T009 (FR-024 to FR-026, SC-003, SC-004, SC-013, contracts/checklist-format.md "In the replay harness").
+describe('replayCall on the shared step: due points (call 06)', () => {
+  it('reports no overdue for the point due by the end, the right minute for the late one, and the notice not late', async () => {
+    const { score } = await replay('call-06-next-step-at-end');
+    expect(score.mustHit).toEqual([
+      { item: 'notice', dueBy: 2, overdueAtSeconds: null, doneBy: 'end-of-call' },
+      // The conversation clock starts at 0:05; the price is due ten minutes later and is said at 12:05.
+      { item: 'price', dueBy: 10, overdueAtSeconds: 615, doneBy: 'end-of-call' },
+      { item: 'next-step', dueBy: 'end', overdueAtSeconds: null, doneBy: 'end-of-call' },
+    ]);
+    expect(score.items.every((i) => i.ticked)).toBe(true);
+    expect(score.falseTicks).toEqual([]);
+    expect(score.notChecked).toEqual([]);
+    expect(score.checkedUntilSeconds).toBeGreaterThanOrEqual(800);
+  });
+
+  it('holds the description that says what does not count, whole, in its first request', async () => {
+    const { requests } = await replay('call-06-next-step-at-end');
+    expect(requests[0]!.context).toContain('Saying only "about twelve dollars" does not count.');
+  });
+
+  it('reads a version-1 file as before: the notice due two minutes in, nothing due by the end', async () => {
+    const { score } = await replay('call-05-same-second');
+    expect(score.mustHit).toEqual([{ item: 'notice', dueBy: 2, overdueAtSeconds: null, doneBy: 'end-of-call' }]);
+  });
+});
+
+describe('replayCall on the shared step: a 90-minute call (call 07)', () => {
+  const BEAT = 15_000;
+
+  it('is generated from its seed: the committed files are what the generator writes, and the same seed gives the same file', () => {
+    const first = generateLongCall(7);
+    expect(generateLongCall(7)).toEqual(first);
+    expect(generateLongCall(8).transcript).not.toBe(first.transcript);
+    const folder = join(FIXTURES, 'calls');
+    expect(readFileSync(join(folder, `${LONG_CALL_NAME}.txt`), 'utf8')).toBe(first.transcript);
+    expect(JSON.parse(readFileSync(join(folder, `${LONG_CALL_NAME}.labels.json`), 'utf8'))).toEqual(first.labels);
+    const lines = parseTranscript(first.transcript)!;
+    expect(lines[lines.length - 1]!.startMs).toBeGreaterThan(89 * 60_000);
+    expect(lines.length).toBeGreaterThan(200);
+  });
+
+  it('never makes more than one request in a beat, so 360 is out of reach in 90 minutes', async () => {
+    const { score, requests, timeline } = await replay('call-07-ninety-minutes');
+    expect(requests.length).toBe(score.requests);
+    expect(requests.length).toBeLessThan(360);
+    for (let i = 1; i < requests.length; i += 1)
+      expect(requests[i]!.atMs - requests[i - 1]!.atMs).toBeGreaterThanOrEqual(BEAT);
+    expect(new Set(requests.map((r) => r.atMs)).size).toBe(requests.length);
+    expect(timeline.endMs).toBeGreaterThan(90 * 60_000);
+    expect(score.items.every((i) => i.ticked)).toBe(true);
+    expect(score.notChecked).toEqual([]);
+    expect(score.mustHit.find((m) => m.item === 'next-step')).toMatchObject({
+      overdueAtSeconds: null,
+      doneBy: 'end-of-call',
+    });
+  });
+
+  it('with a low limit, the points said after it are ticked by the last check', async () => {
+    const { score, requests } = await replay('call-07-ninety-minutes', { limit: 40 });
+    expect(requests.length).toBe(41);
+    expect(requests[40]!.atMs).toBeGreaterThan(requests[39]!.atMs + 60 * BEAT);
+    for (const id of ['price', 'next-step']) expect(item(score, id).ticked).toBe(true);
+    expect(score.notChecked).toEqual([]);
+    expect(score.mustHit.find((m) => m.item === 'price')).toMatchObject({
+      overdueAtSeconds: 615,
+      doneBy: 'end-of-call',
+    });
+  });
+
+  it('with the last check made to fail, those points are not ticked and are reported as not checked, never as not done', async () => {
+    const { score, requests } = await replay('call-07-ninety-minutes', { limit: 40, failLastCheck: true });
+    expect(requests.length).toBe(41);
+    expect(requests[40]!.failed).toBe(true);
+    for (const id of ['price', 'next-step']) expect(item(score, id).ticked).toBe(false);
+    expect(score.notChecked).toEqual(['price', 'next-step']);
+    expect(score.checkedUntilSeconds).toBeLessThan(900);
+    expect(score.mustHit.find((m) => m.item === 'next-step')).toMatchObject({
+      doneBy: 'not-done',
+      overdueAtSeconds: null,
+    });
+    expect(score.failures).toBe(1);
+  });
+});
+
+describe('replayCall on the shared step: a false match of the consent sentence (call 08)', () => {
+  const CONFIRMED = { confirmedAtStart: true };
+
+  it('keeps its ticks and makes its requests from the first beat when run with the confirmation', async () => {
+    const { score, requests } = await replay('call-08-false-match', CONFIRMED);
+    expect(score.consent).toBe('yes');
+    expect(requests[0]!.atMs).toBeLessThan(30_000);
+    expect(score.items.filter((i) => i.expected === 'hit').every((i) => i.ticked)).toBe(true);
+    expect(score.falseTicks).toEqual([]);
+    // The notice is ticked by the confirmation and by nothing else: no line, no delay to measure.
+    expect(score.items.find((i) => i.item === 'notice')).toMatchObject({
+      ticked: true,
+      citedLine: null,
+      delaySeconds: null,
+    });
+  });
+
+  it('without it, 022’s rule: the false match asks a question nobody answered, and nothing goes until the host states it', async () => {
+    const { score, requests } = await replay('call-08-false-match');
+    expect(score.consent).toBe('yes');
+    expect(requests[0]!.atMs).toBeGreaterThanOrEqual(140_000);
+    const quiet = load('call-08-false-match');
+    const silent: CallLabels = { ...quiet.labels, replay: {} };
+    const options = { ...OPTIONS };
+    const timeline = buildTimeline(quiet.transcript, silent, options);
+    const provider = createFakeCoachProvider({
+      checklist: checklist(),
+      labels: silent,
+      refOf: timeline.refOf,
+      failOn: [],
+    });
+    const never = await replayCall({
+      name: 'x',
+      transcript: quiet.transcript,
+      labels: silent,
+      checklist: checklist(),
+      provider,
+      model: 'fake',
+      options,
+    });
+    expect(never.score).toMatchObject({ consent: 'unclear', requests: 0 });
+  });
+
+  it('holds on a plain no after the question, and goes on when the host says they agreed', async () => {
+    const { transcript, labels } = load('call-08-false-match');
+    const no = transcript.map((l) => (l.n === 11 ? { ...l, text: 'No, I would rather you did not.' } : l));
+    const replayWith = async (replayNotes: CallLabels['replay']) => {
+      const given: CallLabels = { ...labels, replay: replayNotes };
+      const options = { ...OPTIONS, confirmedAtStart: true };
+      const timeline = buildTimeline(no, given, options);
+      const provider = createFakeCoachProvider({
+        checklist: checklist(),
+        labels: given,
+        refOf: timeline.refOf,
+        failOn: [],
+      });
+      return replayCall({
+        name: 'x',
+        transcript: no,
+        labels: given,
+        checklist: checklist(),
+        provider,
+        model: 'fake',
+        options,
+      });
+    };
+    const held = await replayWith({});
+    expect(held.score.consent).toBe('hold');
+    expect(held.score.notChecked.length).toBeGreaterThan(0);
+    const before = held.requests.length;
+    const ruled = await replayWith({ hostSays: { atMs: 150_000, answer: 'agreed' } });
+    expect(ruled.score.consent).toBe('yes');
+    expect(ruled.requests.length).toBeGreaterThan(before);
+    expect(ruled.score.items.filter((i) => i.expected === 'hit').every((i) => i.ticked)).toBe(true);
+    const declined = await replayWith({ hostSays: { atMs: 150_000, answer: 'declined' } });
+    expect(declined.score.consent).toBe('declined');
+  });
+});
+
+describe('the five 022 calls on the shared step', () => {
+  it('score as they did, except where a rule changed: nothing differs in what is ticked, flagged or sent first', async () => {
+    const names = [
+      'call-01-host-says-yes',
+      'call-02-late-label',
+      'call-03-slip-in-words',
+      'call-04-declined',
+      'call-05-same-second',
+    ];
+    const runs = await Promise.all(names.map((n) => replay(n)));
+    expect(runs.map((r) => r.score.items.filter((i) => i.expected === 'hit' && i.ticked).length)).toEqual([
+      7, 5, 7, 0, 7,
+    ]);
+    expect(runs.map((r) => r.score.consent)).toEqual(['yes', 'yes', 'yes', 'no', 'yes']);
+    expect(runs.map((r) => r.score.unparsed)).toEqual([0, 0, 0, 0, 0]);
+  });
+
+  it('with the confirmation, the declined call is not special: the notice stands and the requests are made', async () => {
+    const { score } = await replay('call-04-declined', { confirmedAtStart: true });
+    expect(score.requests).toBeGreaterThan(0);
+  });
+});
+
+describe('an answer that cannot be read (FR-048)', () => {
+  it('keeps no turn: its lines go again after the spacing, and it does not use the limit', async () => {
+    const { transcript, labels } = load('call-03-slip-in-words');
+    const list = checklistOf('call-03-slip-in-words');
+    const options = { ...OPTIONS };
+    const timeline = buildTimeline(transcript, labels, options);
+    const real = createFakeCoachProvider({ checklist: list, labels, refOf: timeline.refOf, failOn: [] });
+    let count = 0;
+    const provider = {
+      ...real,
+      async *stream(...args: Parameters<typeof real.stream>) {
+        count += 1;
+        if (count === 1) {
+          yield { type: 'text' as const, text: 'I cannot answer that.' };
+          yield { type: 'done' as const, finish: 'complete' as const, usage: null };
+          return;
+        }
+        yield* real.stream(...args);
+      },
+    };
+    const { score, requests } = await replayCall({
+      name: 'x',
+      transcript,
+      labels,
+      checklist: list,
+      provider,
+      model: 'fake',
+      options,
+    });
+    expect(score.unparsed).toBe(1);
+    expect(requests[1]!.newLines).toEqual(expect.arrayContaining(requests[0]!.newLines));
+    expect(requests[1]!.context).toContain('Lines so far:');
+    expect(score.items.every((i) => i.ticked)).toBe(true);
+  });
+});
+
+describe('the score file, with due points', () => {
+  it('holds mustHit, checkedUntilSeconds and notChecked per call, and no key of the old shape', async () => {
+    const run = await replay('call-06-next-step-at-end');
+    const file = {
+      run: {
+        provider: 'fake',
+        model: 'fake',
+        dryRun: true,
+        seed: 1,
+        assumeConsent: false,
+        beatMs: 15_000,
+        othersRate: 0,
+        reviseRate: 0,
+        confirmedAtStart: true,
+        limit: 40,
+        failLastCheck: true,
+      },
+      calls: [run.score],
+      totals: summarize([run.score]),
+    };
+    const json = JSON.stringify(file);
+    expect(json).toContain('"mustHit"');
+    expect(json).toContain('"checkedUntilSeconds"');
+    expect(json).toContain('"notChecked"');
+    expect(json).not.toContain('mustHitOverdue');
+    const page = renderScore(file);
+    expect(page).toContain('confirmed at Start');
+    expect(page).toContain('limit 40 readable answers');
+    expect(page).toContain('last check made to fail');
+    expect(page).toContain('| Call | Item | Due by (minutes) | Overdue at (s) | Done by |');
+    expect(page).toContain('| call-06-next-step-at-end | price | 10 | 615 | end-of-call |');
+    expect(page).toContain('| call-06-next-step-at-end | next-step | end |  | end-of-call |');
+    expect(page).not.toContain('Must-hit overdue');
+  });
+});
+
+describe('command line, 023', () => {
+  const base = ['--fixtures', '--output', '/b'];
+
+  it('defaults to the 022 rule, the extension’s limit and a last check that is made', () => {
+    expect(parseCoachArgs(base)).toMatchObject({ confirmedAtStart: false, limit: 360, failLastCheck: false });
+  });
+
+  it('reads --confirmed-at-start, --limit and --fail-last-check, and --assume-consent still works beside them', () => {
+    expect(
+      parseCoachArgs([...base, '--confirmed-at-start', '--limit', '40', '--fail-last-check', '--assume-consent']),
+    ).toMatchObject({ confirmedAtStart: true, limit: 40, failLastCheck: true, assumeConsent: true });
+  });
+
+  it.each([['0'], ['-3'], ['x'], ['100001']])('refuses --limit %s', (n) => {
+    expect(() => parseCoachArgs([...base, '--limit', n])).toThrow(/--limit/);
+  });
+
+  it('an old command line, with its flags and a label file with no unsure field, still runs', async () => {
+    const argv = [
+      '--input',
+      '/a',
+      '--output',
+      '/b',
+      '--checklist',
+      '/c.json',
+      '--dry-run',
+      '--speed',
+      '0',
+      '--seed',
+      '3',
+      '--assume-consent',
+    ];
+    expect(parseCoachArgs(argv)).toMatchObject({
+      dryRun: true,
+      speed: 0,
+      seed: 3,
+      assumeConsent: true,
+      confirmedAtStart: false,
+    });
+    const { score } = await replay('call-01-host-says-yes', { assumeConsent: true });
+    expect(score.items.some((i) => !i.unsure)).toBe(true);
+  });
+});
+
+describe('a label file naming its checklist', () => {
+  it('accepts a plain file name among the fixtures, nothing, and refuses a path', () => {
+    expect(fixtureChecklistName(undefined)).toBeNull();
+    expect(fixtureChecklistName('checklist-v2.json')).toBe('checklist-v2.json');
+    for (const bad of ['../checklist.json', '/etc/checklist.json', 'a/b.json', 'checklist.txt', 7, '..json'])
+      expect(() => fixtureChecklistName(bad)).toThrow(/checklist/);
   });
 });

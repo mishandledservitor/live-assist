@@ -9,21 +9,18 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import { ChatError, type ChatProvider, type ChatUsage } from '../../src/core/chat/provider';
 import { isModelOf, type ChatProviderId } from '../../src/core/chat/models';
 import { COACH_DEFAULT_PROVIDER, coachDefaultModel } from '../../src/core/coach/defaults';
-import { parseCoachAnswer } from '../../src/core/coach/answer';
 import type { Checklist } from '../../src/core/coach/checklist';
-import { checkConsent, type ConsentState, type HostRuling } from '../../src/core/coach/consent';
+import type { ConsentState, HostRuling } from '../../src/core/coach/consent';
 import { coachLines, lineRef, UNIDENTIFIED } from '../../src/core/coach/lines';
 import { compileMatchers, matchLines, type LineMatches, type MatchPatterns } from '../../src/core/coach/match';
-import { findSlips } from '../../src/core/coach/never-say';
-import { buildCoachRequest, sentRefs, type CoachTurn } from '../../src/core/coach/request';
+import { newRecord, READABLE_LIMIT, type UncheckedWhy } from '../../src/core/coach/record';
 import {
-  applyAnswer,
-  applyConsent,
-  EMPTY_TICKS,
-  mustHitOverdue,
-  rejudge,
-  type TickState,
-} from '../../src/core/coach/ticks';
+  closeRecord,
+  completeBeat,
+  prepareBeat,
+  type BeatOutcome,
+  type BeatRequest,
+} from '../../src/core/coach/session';
 import { ATTRIBUTION } from '../../src/core/speakers/attribution';
 import type { Meeting, TranscriptSegment } from '../../src/core/transcript/model';
 import { pieceId } from '../../src/core/transcript/split';
@@ -130,6 +127,14 @@ export function loadLabels(raw: unknown, transcript: readonly TranscriptLine[], 
   return { host, items, slips, replay: isRecord(raw.replay) ? raw.replay : {} };
 }
 
+/** The checklist file a label file names among the fixtures, or null. A name that is not a plain file name is refused. */
+export function fixtureChecklistName(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/.test(value) || value.includes('..'))
+    throw new Error('checklist must be the plain name of a file in tests/fixtures/coach, such as checklist-v2.json.');
+  return value;
+}
+
 // ─── Paths outside the checkout ───
 
 /** The path with links followed; for a path that does not exist yet, its nearest existing ancestor resolved. */
@@ -179,6 +184,12 @@ export interface CoachRun {
   othersRate: number;
   reviseRate: number;
   answers: boolean;
+  /** Replay as the extension runs: the user confirmed at Start, so consent is yes from the first moment (023 FR-012). */
+  confirmedAtStart: boolean;
+  /** Readable answers allowed before the last check (023 FR-026). */
+  limit: number;
+  /** The last check at the call's end fails, as a provider outage would make it. */
+  failLastCheck: boolean;
 }
 
 export function parseCoachArgs(argv: readonly string[]): CoachRun {
@@ -226,6 +237,9 @@ export function parseCoachArgs(argv: readonly string[]): CoachRun {
     othersRate: number('--others-rate', 0, 0, 1),
     reviseRate: number('--revise-rate', 0.05, 0, 1),
     answers: has('--answers'),
+    confirmedAtStart: has('--confirmed-at-start'),
+    limit: Math.floor(number('--limit', READABLE_LIMIT, 1, 100_000)),
+    failLastCheck: has('--fail-last-check'),
   };
 }
 
@@ -238,6 +252,12 @@ export interface ReplayOptions {
   /** Share of lines that get the wrong name first. */
   reviseRate: number;
   assumeConsent: boolean;
+  /** As the extension runs (023): consent is yes from Start. Absent: 022's rule, for calls held before the confirmation existed. */
+  confirmedAtStart?: boolean;
+  /** Readable answers allowed before the last check; the extension's limit when absent. */
+  limit?: number;
+  /** The last check at the call's end fails (no request reaches the provider). */
+  failLastCheck?: boolean;
   beatMs: number;
   /** A fixed response time on the call clock, or `measured` to time the provider. */
   latencyMs: number | 'measured';
@@ -443,7 +463,22 @@ export interface CallScore {
     missed: { entry: string; line: number }[];
     unexpected: SlipScore[];
   };
-  mustHitOverdue: { item: string; atSeconds: number }[];
+  /** One row per must-hit item (023 contracts/checklist-format.md "In the replay harness"). */
+  mustHit: MustHitScore[];
+  /** The end of the latest line a readable answer covered, in seconds. */
+  checkedUntilSeconds: number;
+  /** Items still open that the call was not checked far enough to call not done. */
+  notChecked: string[];
+}
+
+export interface MustHitScore {
+  item: string;
+  /** The effective due point: minutes, or "end". 2 for an item that gives none. */
+  dueBy: number | 'end';
+  /** The first beat at which the item was overdue; never set for an item due by the end. */
+  overdueAtSeconds: number | null;
+  /** `end-of-call`: ticked by the call's last line. */
+  doneBy: 'end-of-call' | 'not-done';
 }
 
 export interface RequestTrace {
@@ -468,8 +503,6 @@ export interface ReplayInput {
   options: ReplayOptions;
 }
 
-const NO_USAGE: ChatUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-
 /** The pattern sources the extension would hand its matcher: never-say patterns and the consent patterns. */
 export function patternSources(checklist: Pick<Checklist, 'neverSay' | 'consent'>): MatchPatterns {
   return {
@@ -478,21 +511,23 @@ export function patternSources(checklist: Pick<Checklist, 'neverSay' | 'consent'
   };
 }
 
+/** Why a last check was not made, in the words of the record's `unchecked.why`. */
+const WHY: Partial<Record<string, UncheckedWhy>> = {
+  'switch-off': 'off',
+  'setting-off': 'off',
+  'no-key': 'no-key',
+  held: 'held',
+  declined: 'declined',
+};
+
+/** The one implementation of the beat's decisions runs here (session.ts); this loop only supplies the call and the clock. */
 export async function replayCall(input: ReplayInput): Promise<{ score: CallScore; requests: RequestTrace[] }> {
   const { transcript, labels, checklist, provider, options } = input;
   const timeline = buildTimeline(transcript, labels, options);
   const meeting: Pick<Meeting, 'userName' | 'speakerRenames'> = { userName: labels.host, speakerRenames: {} };
+  const confirmed = options.confirmedAtStart === true;
+  const limit = options.limit ?? READABLE_LIMIT;
 
-  const turns: CoachTurn[] = [];
-  const requests: RequestTrace[] = [];
-  let ticks: TickState = EMPTY_TICKS;
-  let consent: ConsentState | { status: 'assumed' } = { status: 'waiting' };
-  let busyUntil = 0;
-  let spentMs = 0;
-  const score = { failures: 0, unparsed: 0, dropped: 0, ignored: 0, withdrawn: 0, usage: { ...NO_USAGE } };
-  const patternSlips = new Map<string, { entry: string; lineId: string; atMs: number }>();
-  const judgedAt = new Map<string, number>();
-  const overdue = new Map<string, number>();
   // The checklist's patterns are compiled once and run over the user's lines, as the extension's matcher worker does.
   const matchers = compileMatchers(patternSources(checklist));
   const matchesOf = (lines: ReturnType<typeof coachLines>): LineMatches =>
@@ -500,6 +535,70 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
       matchers,
       lines.filter((l) => l.role === 'host').map(({ id, text }) => ({ id, text })),
     );
+  const hostSays = (t: number): HostRuling | undefined =>
+    labels.replay.hostSays && labels.replay.hostSays.atMs <= t ? labels.replay.hostSays.answer : undefined;
+
+  let record = newRecord({ meetingId: 'replay', checklist, provider: provider.id, model: input.model, confirmedAt: 1 });
+  const requests: RequestTrace[] = [];
+  let busyUntil = 0;
+  let spentMs = 0;
+  let consent: ConsentState['status'] | 'assumed' = 'waiting';
+  let declined = false;
+  const overdueAt = new Map<string, number>();
+  const judgedAt = new Map<string, number>();
+
+  /** Makes the request and times it; the call clock is fixed or measured by `options.latencyMs`. */
+  async function ask(request: BeatRequest, t: number) {
+    const started = performance.now();
+    let text = '';
+    let usage: ChatUsage | null = null;
+    let outcome: BeatOutcome;
+    try {
+      for await (const event of provider.stream(request.built.request, new AbortController().signal)) {
+        if (event.type === 'text') text += event.text;
+        if (event.type === 'done') usage = event.usage;
+      }
+      outcome = { kind: 'answer', text, usage };
+    } catch (e) {
+      if (!(e instanceof ChatError)) throw e;
+      outcome = { kind: 'failed', error: e.kind };
+    }
+    const real = performance.now() - started;
+    const arrivedMs = t + (options.latencyMs === 'measured' ? Math.round(real) : options.latencyMs);
+    requests.push({
+      atMs: t,
+      arrivedMs,
+      context: request.built.turn.contextBlock,
+      newLines: Object.keys(request.built.turn.sentLines).flatMap((id) => timeline.lineOf(id) ?? []),
+      failed: outcome.kind === 'failed',
+      answer: outcome.kind === 'answer' ? text : null,
+    });
+    return { outcome, arrivedMs, real };
+  }
+
+  const beat = (t: number, final: boolean) => {
+    const segments = timeline.segmentsAt(t);
+    const lines = coachLines(meeting, segments, final ? Number.POSITIVE_INFINITY : t);
+    return {
+      lines,
+      input: {
+        meeting,
+        segments,
+        notes: null,
+        matches: matchesOf(lines),
+        nowMs: t,
+        final,
+        settingOn: true,
+        keyPresent: true,
+        token: final ? 'last-check' : `beat-${t}`,
+        limit,
+        lineMode: confirmed ? undefined : { assumeConsent: options.assumeConsent, hostSays: hostSays(t) },
+      },
+    };
+  };
+  const note = (prepared: ReturnType<typeof prepareBeat>) => {
+    consent = prepared.consentAssumed ? 'assumed' : prepared.consentState.status;
+  };
 
   for (let t = options.beatMs; t <= timeline.endMs; t += options.beatMs) {
     await options.sleep(Math.max(0, options.beatMs - spentMs));
@@ -507,99 +606,79 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
     // The model's answer is still on its way: nothing is examined and nothing is sent (FR-018).
     if (t < busyUntil) continue;
 
-    const lines = coachLines(meeting, timeline.segmentsAt(t), t);
-    const ruling =
-      labels.replay.hostSays && labels.replay.hostSays.atMs <= t ? labels.replay.hostSays.answer : undefined;
-    const matches = matchesOf(lines);
-    const checked = checkConsent(checklist, lines, { asked: matches.asked, hostRuling: ruling });
-    // For calls held before the notice existed: a yes is assumed once a named other party has spoken.
-    const assumed = options.assumeConsent && checked.status === 'waiting' && lines.some((l) => l.role === 'other');
-    consent = assumed ? { status: 'assumed' } : checked;
-    const gate: ConsentState = assumed ? { status: 'yes', hostLine: null, answerLine: null, by: 'none' } : checked;
-    ticks = applyConsent(ticks, checklist, gate, lines, t);
-    for (const item of mustHitOverdue(checklist, ticks, lines, t)) if (!overdue.has(item)) overdue.set(item, t);
-    // A no switches the coach off for the meeting.
-    if (checked.status === 'no') break;
-
-    const before = Object.keys(ticks.ticks).length;
-    ticks = rejudge(ticks, lines);
-    score.withdrawn += before - Object.keys(ticks.ticks).length;
-    for (const slip of findSlips(checklist, lines, matches)) {
-      const key = `${slip.entry} ${slip.lineId}`;
-      if (!patternSlips.has(key)) patternSlips.set(key, { entry: slip.entry, lineId: slip.lineId, atMs: t });
+    // With the confirmation, the host's word on a held pair is the user pressing a button at the strip.
+    const say = hostSays(t);
+    if (confirmed && say && record.consent.state === 'hold' && record.hostRuling === null)
+      record = {
+        ...record,
+        hostRuling: { answer: say, hostLine: record.consent.hostLine!, answerLine: record.consent.answerLine! },
+      };
+    const prepared = prepareBeat(record, beat(t, false).input);
+    record = prepared.record;
+    note(prepared);
+    for (const id of Object.keys(record.overdue)) if (!overdueAt.has(id)) overdueAt.set(id, t);
+    // 022: a no switches the coach off for the meeting.
+    if (!confirmed && prepared.consentState.status === 'no') {
+      declined = true;
+      break;
     }
+    if (!prepared.request) continue;
 
-    const built = buildCoachRequest({
-      model: input.model,
-      hostName: labels.host,
-      checklist,
-      lines,
-      earlier: turns,
-      consent: gate,
-      rejudge: ticks.rejudge,
-    });
-    if (!built) continue;
-    const asked = [...ticks.rejudge];
-    const started = performance.now();
-    let text: string | null = '';
-    try {
-      for await (const event of provider.stream(built.request, new AbortController().signal)) {
-        if (event.type === 'text') text += event.text;
-        if (event.type === 'done' && event.usage)
-          for (const key of Object.keys(score.usage) as (keyof ChatUsage)[]) score.usage[key] += event.usage[key];
-      }
-    } catch (e) {
-      if (!(e instanceof ChatError)) throw e;
-      text = null;
-      score.failures += 1;
-    }
-    const real = performance.now() - started;
+    const { outcome, arrivedMs, real } = await ask(prepared.request, t);
     spentMs = real;
-    const arrivedMs = t + (options.latencyMs === 'measured' ? Math.round(real) : options.latencyMs);
     busyUntil = arrivedMs;
-    requests.push({
-      atMs: t,
-      arrivedMs,
-      context: built.turn.contextBlock,
-      newLines: Object.keys(built.turn.sentLines).flatMap((id) => timeline.lineOf(id) ?? []),
-      failed: text === null,
-      answer: text,
-    });
-    // A failed turn is not recorded: its lines count as not sent and go again at the next beat.
-    if (text === null) continue;
-    turns.push({ ...built.turn, answer: text });
-    const answer = parseCoachAnswer(text);
-    if (!answer) {
-      score.unparsed += 1;
-      continue;
-    }
-    const applied = applyAnswer(ticks, answer, { checklist, lines, sent: sentRefs(turns), nowMs: arrivedMs, asked });
-    ticks = applied.state;
-    score.dropped += answer.dropped;
-    score.ignored += applied.ignored;
-    for (const slip of ticks.judgedSlips) {
+    record = completeBeat(record, prepared.request, outcome, arrivedMs);
+    for (const slip of record.ticks.judgedSlips) {
       const key = `${slip.entry} ${slip.lineId}`;
       if (!judgedAt.has(key)) judgedAt.set(key, arrivedMs);
     }
   }
 
-  // Slips the model reported and a later relabel withdrew are not counted; pattern slips are recomputed at the end.
-  const finalLines = coachLines(meeting, timeline.segmentsAt(timeline.endMs), timeline.endMs);
-  const off = consent.status === 'no';
-  const found: (SlipScore & { atMs: number })[] = off
+  // The call has ended: the last check, in one request, and then the record is closed (023 FR-020).
+  const endMs = timeline.endMs;
+  const final = beat(endMs, true);
+  const callEnd = Math.max(0, ...final.lines.map((l) => l.endMs));
+  record = { ...record, phase: 'closing', closingAt: endMs, inFlight: null };
+  let why: UncheckedWhy | null = declined ? 'declined' : null;
+  let lastCheck = false;
+  if (!declined) {
+    const prepared = prepareBeat(record, final.input);
+    record = prepared.record;
+    note(prepared);
+    if (prepared.request) {
+      if (options.failLastCheck) {
+        requests.push({ atMs: endMs, arrivedMs: endMs, context: '', newLines: [], failed: true, answer: null });
+        record = completeBeat(record, prepared.request, { kind: 'failed', error: 'network' }, endMs);
+        why = 'failed';
+      } else {
+        const { outcome, arrivedMs } = await ask(prepared.request, endMs);
+        record = completeBeat(record, prepared.request, outcome, arrivedMs);
+        lastCheck = outcome.kind === 'answer' && record.run.notReadable === 0;
+        if (!lastCheck) why = 'failed';
+      }
+    } else if (prepared.refusal !== 'nothing-new') why = WHY[prepared.refusal ?? ''] ?? null;
+  }
+  for (const slip of record.ticks.judgedSlips) {
+    const key = `${slip.entry} ${slip.lineId}`;
+    if (!judgedAt.has(key)) judgedAt.set(key, endMs);
+  }
+  record = closeRecord(record, { endMs: callEnd, why, lines: final.lines, lastCheck });
+
+  // Slips the model reported and a later relabel withdrew are not counted; pattern slips are those of the last beat.
+  const found: (SlipScore & { atMs: number })[] = declined
     ? []
     : [
-        ...findSlips(checklist, finalLines, matchesOf(finalLines)).map((s) => ({
+        ...record.patternSlips.map((s) => ({
           entry: s.entry,
           line: timeline.lineOf(s.lineId)!,
           by: 'pattern' as const,
-          atMs: patternSlips.get(`${s.entry} ${s.lineId}`)?.atMs ?? timeline.endMs,
+          atMs: s.atMs,
         })),
-        ...ticks.judgedSlips.map((s) => ({
+        ...record.ticks.judgedSlips.map((s) => ({
           entry: s.entry,
           line: timeline.lineOf(s.lineId)!,
           by: 'model' as const,
-          atMs: judgedAt.get(`${s.entry} ${s.lineId}`) ?? timeline.endMs,
+          atMs: judgedAt.get(`${s.entry} ${s.lineId}`) ?? endMs,
         })),
       ];
   const order = (entry: string) => checklist.neverSay.findIndex((e) => e.id === entry);
@@ -610,7 +689,7 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
 
   const items: ItemScore[] = checklist.items.map((item) => {
     const label = labels.items[item.id];
-    const tick = ticks.ticks[item.id];
+    const tick = record.ticks.ticks[item.id];
     const expectedLine = label?.line ?? null;
     return {
       item: item.id,
@@ -618,7 +697,11 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
       expectedLine,
       ticked: tick !== undefined,
       citedLine: tick?.lineId ? timeline.lineOf(tick.lineId) : null,
-      delaySeconds: tick && expectedLine !== null ? seconds(timeline.startOf(expectedLine), tick.atMs) : null,
+      // The confirmation at Start rests on no line: there is no delay to measure.
+      delaySeconds:
+        tick && tick.by !== 'start' && expectedLine !== null
+          ? seconds(timeline.startOf(expectedLine), tick.atMs)
+          : null,
       unsure: label?.unsure ?? false,
     };
   });
@@ -627,9 +710,14 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
     requests,
     score: {
       call: input.name,
-      consent: consent.status,
+      consent,
       requests: requests.length,
-      ...score,
+      failures: record.counts.failures,
+      unparsed: record.counts.unreadable,
+      dropped: record.counts.dropped,
+      ignored: record.counts.ignored,
+      withdrawn: record.counts.withdrawn,
+      usage: { ...record.usage },
       items,
       falseTicks: items
         .filter((i) => i.expected === 'missed' && i.ticked)
@@ -643,7 +731,16 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
           .map((l) => ({ entry: l.entry, line: l.line })),
         unexpected: found.filter((s) => !expectedSlip(s)).map(({ atMs: _at, ...s }) => s),
       },
-      mustHitOverdue: [...overdue].map(([item, atMs]) => ({ item, atSeconds: Math.round(atMs / 1000) })),
+      mustHit: checklist.items
+        .filter((item) => item.mustHit)
+        .map((item) => ({
+          item: item.id,
+          dueBy: item.dueBy ?? 2,
+          overdueAtSeconds: overdueAt.has(item.id) ? Math.round(overdueAt.get(item.id)! / 1000) : null,
+          doneBy: record.ticks.ticks[item.id] ? 'end-of-call' : 'not-done',
+        })),
+      checkedUntilSeconds: Math.round(record.checkedUntilMs / 1000),
+      notChecked: record.final!.items.filter((i) => i.state === 'not-checked').map((i) => i.id),
     },
   };
 }
@@ -677,6 +774,10 @@ export interface ScoreFile {
     beatMs: number;
     othersRate: number;
     reviseRate: number;
+    /** 023: the replay as the extension runs it. */
+    confirmedAtStart: boolean;
+    limit: number;
+    failLastCheck: boolean;
   };
   calls: CallScore[];
   totals: ScoreTotals;
@@ -715,7 +816,7 @@ export function renderScore(file: ScoreFile): string {
   const out = [
     '# Coach replay score',
     '',
-    `${run.dryRun ? 'Fake provider (dry run)' : `${run.provider} ${run.model}`}, seed ${run.seed}, beat ${run.beatMs / 1000} s${run.assumeConsent ? ', consent assumed where the notice was never said' : ''}, unidentified rate ${run.othersRate}, wrong-name-first rate ${run.reviseRate}.`,
+    `${run.dryRun ? 'Fake provider (dry run)' : `${run.provider} ${run.model}`}, seed ${run.seed}, beat ${run.beatMs / 1000} s${run.confirmedAtStart ? ', confirmed at Start' : ''}${run.assumeConsent ? ', consent assumed where the notice was never said' : ''}${run.limit === READABLE_LIMIT ? '' : `, limit ${run.limit} readable answers`}${run.failLastCheck ? ', last check made to fail' : ''}, unidentified rate ${run.othersRate}, wrong-name-first rate ${run.reviseRate}.`,
     '',
     `- Items the labels say were hit: ${t.expectedHits}; ticked: ${t.ticked}.`,
     `- Ticks for something that did not happen: ${t.falseTicks}.`,
@@ -737,13 +838,23 @@ export function renderScore(file: ScoreFile): string {
     '',
     '## Calls',
     '',
-    '| Call | Consent | Requests | Failed | Unreadable answers | Claims refused | Ticks withdrawn | Must-hit overdue | Slips caught | Slips missed | Slips not labelled |',
-    '|---|---|---|---|---|---|---|---|---|---|---|',
+    '| Call | Consent | Requests | Failed | Unreadable answers | Claims refused | Ticks withdrawn | Checked until (s) | Not checked | Slips caught | Slips missed | Slips not labelled |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|',
   );
   const list = (slips: { entry: string; line: number }[]) => slips.map((s) => `${s.entry} (line ${s.line})`).join(', ');
   for (const c of calls)
     out.push(
-      `| ${c.call} | ${c.consent} | ${c.requests} | ${c.failures} | ${c.unparsed} | ${c.ignored + c.dropped} | ${c.withdrawn} | ${c.mustHitOverdue.map((m) => `${m.item} at ${m.atSeconds} s`).join(', ')} | ${list(c.slips.caught)} | ${list(c.slips.missed)} | ${list(c.slips.unexpected)} |`,
+      `| ${c.call} | ${c.consent} | ${c.requests} | ${c.failures} | ${c.unparsed} | ${c.ignored + c.dropped} | ${c.withdrawn} | ${c.checkedUntilSeconds} | ${c.notChecked.join(', ')} | ${list(c.slips.caught)} | ${list(c.slips.missed)} | ${list(c.slips.unexpected)} |`,
     );
+  out.push(
+    '',
+    '## Must-hit points',
+    '',
+    '| Call | Item | Due by (minutes) | Overdue at (s) | Done by |',
+    '|---|---|---|---|---|',
+  );
+  for (const c of calls)
+    for (const m of c.mustHit)
+      out.push(`| ${c.call} | ${m.item} | ${m.dueBy} | ${m.overdueAtSeconds ?? ''} | ${m.doneBy} |`);
   return `${out.join('\n')}\n`;
 }

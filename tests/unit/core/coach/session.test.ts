@@ -263,6 +263,11 @@ describe('consent in the beat', () => {
     const declined = prepareBeat(ruled, input({ segments: ASKED_AGAIN, nowMs: 75_000 }));
     expect(declined.record.consent.state).toBe('declined');
     expect(declined.refusal).toBe('declined');
+    expect(declined.consentState).toMatchObject({
+      status: 'declined',
+      hostLine: 'm1:mixed:6',
+      answerLine: 'm1:mixed:7',
+    });
     const relabelled = ASKED_AGAIN.map((s) => (s.seq === 7 ? { ...s, labelOverride: HOST } : s));
     expect(prepareBeat(declined.record, input({ segments: relabelled, nowMs: 90_000 })).record.consent.state).toBe(
       'declined',
