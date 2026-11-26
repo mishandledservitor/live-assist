@@ -229,6 +229,39 @@ describe('FR-062: every send is checked at the moment of sending', () => {
     expect(stored(w).inFlight).toBeNull();
   });
 
+  describe('the setting and the key are the last things read, after the wait for the write queue', () => {
+    /** Runs `change` while the beat waits on its second update, the queue barrier that comes after its request was decided. */
+    function atBarrier(w: World, change: () => void) {
+      const real = w.store.update.bind(w.store);
+      let calls = 0;
+      w.store.update = (id, c) => {
+        calls += 1;
+        if (calls === 2) change();
+        return real(id, c);
+      };
+    }
+
+    it('Coach’s setting switched off while the beat waits for the queue stops the send, with no failure', async () => {
+      const w = world();
+      seed(w);
+      atBarrier(w, () => (w.settings.enabled = false));
+      await sessionFor(w).beat(ID, w.matches());
+      expect(w.provider.requests).toHaveLength(0);
+      expect(stored(w).inFlight).toBeNull();
+      expect(stored(w).counts).toMatchObject({ failures: 0, readable: 0 });
+    });
+
+    it('the key removed while the beat waits for the queue stops the send, with no failure', async () => {
+      const w = world();
+      seed(w);
+      atBarrier(w, () => (w.settings.keyPresent = false));
+      await sessionFor(w).beat(ID, w.matches());
+      expect(w.provider.requests).toHaveLength(0);
+      expect(stored(w).inFlight).toBeNull();
+      expect(stored(w).counts).toMatchObject({ failures: 0, readable: 0 });
+    });
+  });
+
   it('makes no request while consent is held, and none once it is declined', async () => {
     const w = world({ segments: HELD_CALL });
     seed(w);

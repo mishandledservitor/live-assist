@@ -4,7 +4,13 @@
 // for a meeting that has ended. Every change to a coach record is one `CoachStore.update`. This module runs no checklist
 // pattern (the matches arrive from the offscreen document's worker) and logs counts and kinds only (FR-054).
 import type { MeetingContextRecord } from '../../core/chat/notes';
-import { ChatError, type ChatCredentialSource, type ChatUsage, isChatErrorKind } from '../../core/chat/provider';
+import {
+  ChatError,
+  type ChatCredentialSource,
+  type ChatProvider,
+  type ChatUsage,
+  isChatErrorKind,
+} from '../../core/chat/provider';
 import { beatChange, beatPatchOf, stopChange, stopPatchOf } from '../../core/coach/changes';
 import { coachLines } from '../../core/coach/lines';
 import type { LineMatches } from '../../core/coach/match';
@@ -166,9 +172,10 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
   }
 
   /**
-   * The last look before a request leaves (FR-062): Coach's setting and the key now, and the stored record as it now is,
-   * read through the write queue so that every update asked before it has landed. Phase, switch, consent, the token and
-   * the limits are all checked on that record and not on any copy the caller holds.
+   * The last look before a request leaves (FR-062): first the wait for the write queue, so that every update asked before
+   * it has landed; then the provider built from the key, then Coach's setting and whether a key is saved, so that a switch-off in Settings or a key
+   * that changed while the beat waited is seen; then the stored record as it now is. Phase, switch, consent, the token
+   * and the limits are all checked on that record and not on any copy the caller holds.
    */
   async function mayStillSend(
     meetingId: string,
@@ -176,23 +183,24 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
     token: string,
     final: boolean,
     nowMs: number,
-  ): Promise<{ ok: true } | { ok: false; why: RequestRefusal }> {
+  ): Promise<
+    { ok: true; provider: ChatProvider | null } | { ok: false; why: RequestRefusal; provider: ChatProvider | null }
+  > {
+    // The wait for the queue: every update asked before this point has landed. Nothing below is read before it.
+    await deps.records.update(meetingId, { owner: 'beat', apply: () => null });
+    const provider = await deps.credentials.providerFor(
+      record.provider as Parameters<ChatCredentialSource['providerFor']>[0],
+    );
     const now = await sendable(record);
-    let seen: CoachRecord | undefined;
-    await deps.records.update(meetingId, {
-      owner: 'beat',
-      apply: (r) => {
-        seen = r;
-        return null;
-      },
-    });
-    if (!seen) return { ok: false, why: 'closed' };
+    // The record is the very last read: whatever changed it while the setting and the key were read is seen here.
+    const seen = await deps.records.get(meetingId);
+    if (!seen) return { ok: false, why: 'closed', provider };
     const may = mayRequest({ ...seen, inFlight: null }, { ...now, final, nowMs });
-    if (!may.ok) return may;
+    if (!may.ok) return { ...may, provider };
     // The request must still be the record's own, and a last check must be the Stop flow's.
-    if (seen.inFlight?.token !== token) return { ok: false, why: 'in-flight' };
-    if (final && seen.phase !== 'closing') return { ok: false, why: 'closed' };
-    return { ok: true };
+    if (seen.inFlight?.token !== token) return { ok: false, why: 'in-flight', provider };
+    if (final && seen.phase !== 'closing') return { ok: false, why: 'closed', provider };
+    return { ok: true, provider };
   }
 
   /**
@@ -212,10 +220,8 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
     live.set(meetingId, entry);
     let timer: unknown = null;
     try {
-      const provider = await deps.credentials.providerFor(
-        record.provider as Parameters<ChatCredentialSource['providerFor']>[0],
-      );
       const may = await mayStillSend(meetingId, record, request.token, request.final, nowMs);
+      const { provider } = may;
       if (entry.controller.signal.aborted) return { kind: 'aborted' };
       // No provider for a key that the status read found: the key went. Not sent, and said so (never a failure).
       if (!provider) return { kind: 'not-sent', why: 'no-key' };
