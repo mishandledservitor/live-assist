@@ -68,19 +68,19 @@ One more dot, label `Coach`, only for a running meeting with a coach record.
 | on | `on, sending to {provider}` | ok |
 | paused | `paused` | problem; the reason is the strip's P-line, repeated in the problems list |
 | at-limit | `waiting for the end of the call` | neutral |
-| hold-ruling | `waiting for you` | problem |
-| off-user, off-declined | `off` | neutral |
+| hold, or a run waiting for the user | `waiting for you` | problem |
+| off, declined | `off` | neutral |
 
 ## The strip
 
 A `section` labelled `Coach`, `aria-live="off"`. Max height 40% of the panel, scrolling inside itself; labels wrap; no sideways scroll at 320 px.
 
-Row 1: tick box `Coach` (T1), the count `{n} of 300` (T2), and a help mark whose text is T3.
+Row 1: tick box `Coach` (T1), the count `{n} of 360` (T2), and a help mark whose text is T3.
 
 | Id | String | When |
 |---|---|---|
 | T1 | `Coach` | tick box; unticking turns Coach off for the meeting |
-| T2 | `{n} of 300` | requests so far |
+| T2 | `{n} of 360` | requests so far |
 | T3 | `About half a minute behind the call.` | help text |
 | T4 | group names and point labels | from the checklist, never from the extension |
 | T5 | `done at {mm:ss}`, `done before Start`, `not done yet`, `next`, `overdue`, `still to do`, `not done`, `not checked` | each point's state, visible as a mark and given in words to assistive technology; `{mm:ss}` is a link to the line |
@@ -90,8 +90,8 @@ Row 1: tick box `Coach` (T1), the count `{n} of 300` (T2), and a help mark whose
 | T9 | `Doubts: {n}` | button that opens and closes the list; `{n}` is the open ones |
 | T10 | `{text} {mm:ss}` and button `Dealt with` | one row per open doubt; listed without asking from the closing minute |
 | T11 | `Try: {text} {mm:ss}` or `From your notes: {text}` | the suggestion |
-| T12 | `Did they agree to the transcript?` with buttons `They agreed`, `They declined` | status `hold-ruling` |
-| T13 | `They declined. Coach is off for this call. Press Stop to turn the transcript off.` | status `off-declined` |
+| T12 | `They may have said no to the transcript. Did they agree?` with buttons `They agreed`, `They declined` | consent `hold`: the transcript question was heard again and the next line of the other party held a plain no. Nothing is sent while it shows. A match followed by anything else shows nothing |
+| T13 | `They declined. Coach is off for this call. Press Stop to turn the transcript off.` | the user pressed `They declined` |
 | T14 | `Coach can't tell who is speaking until speaker names work.` | speaker names not active |
 
 Pauses (one line, in the strip and in the status line's problems list):
@@ -99,15 +99,16 @@ Pauses (one line, in the strip and in the status line's problems list):
 | Id | String | Kinds |
 |---|---|---|
 | P1 | `Coach paused: couldn't reach {provider}. Trying again.` | network, unavailable, overloaded, unknown, timeout; tries come 15, 30, 60, then 120 seconds apart |
-| P1b | `Coach paused: couldn't reach {provider}.` with button `Try again` | ten failures in a row |
+| P1b | `Coach paused: couldn't reach {provider}.` with button `Try again` | ten requests in a row failed or unreadable, in any mix |
 | P2 | `Coach paused: {provider} is limiting requests. Trying again.` | rate-limited |
 | P3 | `Coach paused: {provider} refused the key. Check it in Settings.` with button `Try again` | invalid-key, forbidden, missing-key |
 | P4 | `Coach paused: check billing for your {provider} account.` with `Try again` | billing |
 | P5 | `Coach paused: {provider} can't use this model right now.` with `Try again` | model-unavailable |
 | P6 | `Coach paused: the last answers couldn't be read. Trying again.` | two unreadable answers in a row |
-| P6b | `Coach paused: the answers couldn't be read.` with button `Try again` | five in a row |
+| P6b | `Coach paused: the answers couldn't be read.` with button `Try again` | five unreadable answers with no readable one between them |
 | P7 | `Lines after {mm:ss} are checked when you press Stop.` | at the limit; not an alert, no problem tone |
 | P8 | `No longer checking: {label}.` | a never-say entry switched off for the meeting (FR-059) |
+| P9 | `No longer listening for the transcript question.` | a consent pattern switched off for the meeting (FR-059); Coach goes on |
 
 Order of rows: row 1; T6 when there is a slip; T12, T13, T14 or a P-line when one applies; the groups; T9 and T10; T11.
 
@@ -121,8 +122,8 @@ The strip stays for the meeting shown until `Close transcript`. Row 1 loses the 
 |---|---|---|
 | A1 | `On the lines with a known speaker, you spoke about {n}% of the words.` | FR-042 |
 | A2 | `Most of your questions came in the first third of the call.` | FR-043 |
-| A3 | `Nothing after {mm:ss} was checked: {why}.` with `{why}` one of `the request limit was reached`, `Coach was off`, `they declined`, `{provider} could not be reached`, `the call was interrupted` | the record has `unchecked`; open points then read `not checked` |
-| A5 | `Checking the last lines.` | status `closing` |
+| A3 | `Nothing after {mm:ss} was checked: {why}.` with `{why}` one of `Coach was off`, `there was no {provider} key`, `Coach was waiting for your answer`, `they declined`, `{provider} did not answer in time`, `the last check was interrupted` | the record has `unchecked`; open points then read `not checked` |
+| A5 | `Checking the last lines.` | phase `closing`, for at most 30 seconds |
 | A4 | `Download coach record` | button, here and on the Transcripts single-meeting view |
 
 ## Never shown (the review's Delete list, A16)

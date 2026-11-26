@@ -33,6 +33,6 @@
 
 - The checklist's field names (`dueBy`, `closingMinute`, `version`) and the model id are in the spec because the file format and the owner's ruling on the model are the feature; the service worker is named in two requirements because where a check runs is what makes them testable (FR-009, FR-058, FR-060).
 - Twelve points were decided without the owner and are listed in the spec's last clarification session and in decision 129; five readings are listed as awaiting the owner, and three of them are OPEN and hold tasks T021 and T023 (T036).
-- Red-teamed once on 2026-11-26; the spec's last section records each finding and its fix.
+- Red-teamed twice on 2026-11-26, the limit; the spec's last two sections record each finding and its fix.
 - The on-screen strings quoted in the spec are working labels. Every one goes through the copy review (FR-053) and may change there.
 - SC-010 is the owner's real-call check and cannot be automated (constitution III).

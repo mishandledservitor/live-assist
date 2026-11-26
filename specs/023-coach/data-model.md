@@ -32,29 +32,40 @@ Import limits, checked by the importer on top of the format's rules (FR-005): fi
 | `checklist` | `Checklist` | as it was at Start |
 | `provider`, `model` | string | as at Start |
 | `confirmedAt` | number | epoch ms of the confirmation (FR-012) |
-| `status` | `on`, `off-user`, `off-declined`, `hold-ruling`, `paused`, `at-limit`, `closing`, `ended` | `closing`: the meeting has stopped and the last check is running or waiting to be finished |
-| `paused` | `{ kind: ChatErrorKind or 'unreadable' or 'timeout'; retry: 'backoff' or 'user'; inARow: number; nextTryAtMs: number or null }` or null | FR-046 to FR-048; an abandoned request never sets it |
-| `hostRuling` | `agreed`, `declined` or null | FR-014 |
+| `phase` | `running`, `closing`, `ended` | owner: Stop. `closingAt` beside it |
+| `switch` | `on`, `off` | owner: the commands (`coach/set`). `switchedOffAtMs` beside it |
+| `consent` | `{ state: 'yes' or 'hold' or 'declined'; sinceMs; hostLine; answerLine }` | owner: the beat, from the matches and `hostRuling` (research R3) |
+| `run` | `{ notReadable: number; unreadable: number; lastKind: ChatErrorKind or 'unreadable' or 'timeout' or null; nextTryAtMs: number or null; lastOutcomeAt: number }` | owner: the beat (FR-046, FR-048). An abandoned request never touches it |
+| `retryAskedAt` | number or null | owner: the commands (`coach/retry`); the next beat clears the run when this is later than `run.lastOutcomeAt` |
+| `hostRuling` | `{ answer: 'agreed' or 'declined'; hostLine; answerLine }` or null | owner: the commands (`coach/ruling`); read by the beat for the pair of lines it names (FR-014) |
 | `ticks` | `TickState` (022) with `doubts` added | a tick by the confirmation has `lineId: null`, `by: 'start'` |
 | `patternSlips` | `{ entry, lineId, atMs }[]` | |
 | `dismissedSlip` | `{ entry, lineId }` or null | the warning last dismissed |
 | `doubts` | `{ text, lineId, atMs, dealtWith: boolean }[]` | inside `ticks` |
 | `suggestion` | `{ text, lineId or null, fromNotes, shownAtMs }` or null | |
 | `overdue` | `Record<itemId, minute>` | first minute each item was seen overdue |
-| `counts` | `{ answered, failures, unreadable, dropped, ignored, withdrawn }` | `answered` is what the limit of 300 counts; the last check is not counted |
+| `counts` | `{ readable, unreadable, failures, dropped, ignored, withdrawn }` | `readable` is what the limit of 360 counts; the last check is not counted |
 | `checkedUntilMs` | number | the end of the latest line an answered request covered |
-| `unchecked` | `{ fromMs: number; why: 'limit' or 'off' or 'declined' or 'failed' or 'interrupted' }` or null | set when the record closes without the call being checked to its end |
-| `patternsOff` | `string[]` | never-say entries switched off for overrunning (FR-059); `consentOff: boolean` beside it |
+| `unchecked` | `{ fromMs: number; why: 'off' or 'no-key' or 'held' or 'declined' or 'failed' or 'interrupted' }` or null | owner: Stop. Set when the record closes without the call being checked to its end. `held`: stopped while waiting for the user's ruling, from the time the hold began. `failed`: the last check failed or ran out of its 20 seconds. `interrupted`: a crash, or a last check the browser cut short |
+| `patternsOff` | `string[]` | owner: the beat. Never-say entries switched off for overrunning (FR-059); `consentOff: boolean` beside it |
 | `usage` | `ChatUsage` | totals |
 | `inFlight` | `{ token: string; since: number }` or null | a beat's result is applied only while its token is still here (research R15); older than 40 s with no live request is a lost request, cleared without a failure |
 | `turns` | `CoachTurn[]` | removed when `status` becomes `ended` |
 | `final` | `{ at: number; lastCheck: boolean; items: { id, state: 'done' or 'not-done' or 'not-checked', lineId, atMs, overdueMinute }[]; slips; doubts; signals: { hostShare: number or null; questionsBunched: boolean } }` or null | written once, at the end |
 
-Written only by the service worker, and only through `CoachRepo.update(meetingId, change)`: one read-modify-write transaction per change, queued per meeting (FR-060). Deleted with the meeting in `MeetingRepo.deleteMeeting`'s transaction.
+Written only by the service worker, only after the meeting has started successfully, and only through `CoachRepo.update(meetingId, change)`: one read-modify-write transaction per change, queued per meeting (FR-060). The offscreen document and the side panel never write it. Deleted with the meeting in `MeetingRepo.deleteMeeting`'s transaction.
 
-Who owns which field: a beat owns `ticks` (but not a doubt's `dealtWith`), `patternSlips`, `suggestion`, `overdue`, `counts`, `usage`, `paused`, `checkedUntilMs`, `patternsOff`, `turns` and `inFlight`; commands own `status` between `on` and `off-user`, `hostRuling`, a doubt's `dealtWith`, `dismissedSlip` and the clearing of a pause that waits for the user; Stop owns `closing`, `ended`, `unchecked` and `final`.
+### Who owns what
 
-State: `on` → `paused` → `on`; `on` → `hold-ruling` → `on` or `off-declined`; `on` ⇄ `off-user`; `on` → `at-limit`; any → `closing` → `ended`. `off-declined` lasts until the meeting stops; `ended` is final, except that a doubt can be marked dealt with and a slip dismissed (FR-040).
+| Owner | Fields | Moves |
+|---|---|---|
+| The beat (`prepareBeat`, `completeBeat`) | `ticks` (not a doubt's `dealtWith`), `patternSlips`, `suggestion`, `overdue`, `counts`, `usage`, `run`, `consent`, `checkedUntilMs`, `patternsOff`, `consentOff`, `turns`, `inFlight` | consent `yes` → `hold` (a plain no after the question); `hold` → `yes` or `declined` (reading `hostRuling`); the run's start, growth and clearing |
+| The commands | `switch`, `switchedOffAtMs`, `hostRuling`, `retryAskedAt`, a doubt's `dealtWith`, `dismissedSlip` | on ⇄ off; nothing else |
+| Stop (`finish`, and the closing of a stale or interrupted record) | `phase`, `closingAt`, `unchecked`, `final`, the removal of `turns`, the clearing of `inFlight` | `running` → `closing` → `ended` |
+
+There is no stored status. What the user sees is worked out by `view.ts`, first match wins: `ended` (phase); `closing` (phase); `declined` (consent); `off` (switch); `hold` (consent); `waiting for you` (`run.notReadable >= 10` or `run.unreadable >= 5`, or `run.lastKind` is a refusal of the key, account, billing or model); `paused` (`run.notReadable >= 1` for a failure, `>= 2` for unreadable answers); `at the limit` (`counts.readable >= 360`); `on`.
+
+A request may be made only when all of this holds at the moment of sending (FR-062): `phase` is `running` (or this is the Stop flow's one last check), `switch` is `on`, `consent.state` is `yes`, Coach's setting is on, a key is present; and, for an ordinary request, `inFlight` is null, the limit is not reached, `run.nextTryAtMs` has passed and the run is not waiting for the user.
 
 ## Coach view (`src/core/coach/view.ts`, sent to panels)
 

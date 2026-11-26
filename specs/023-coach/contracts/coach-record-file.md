@@ -37,7 +37,7 @@ Rules:
 - Sections with nothing in them are left out, except that every point of the checklist is always listed.
 - The doubts are the model's words; the section heading says so. No other line of the file is written by a model. No line of the transcript is copied into the file.
 - The fourth line reports the user's confirmation as theirs; the file never states as a fact that the other party agreed.
-- When the call was not checked to its end, the fifth line ends `nothing after 59:10 was checked: the request limit was reached.` (or the other reasons of contracts/coach-ui.md A3) in place of `to the end of the call`, and every point still open reads `[not checked]`. `[not done]` appears only in a file whose fifth line says the call was checked to its end.
+- When the call was not checked to its end, the fifth line ends `nothing after 59:10 was checked: Coach was waiting for your answer.` (or another reason of contracts/coach-ui.md A3: `off`, `no-key`, `held`, `declined`, `failed`, `interrupted`) in place of `to the end of the call`, and every point still open reads `[not checked]`. `[not done]` appears only in a file whose fifth line says the call was checked to its end.
 - A never-say entry switched off during the call is listed under `Never-say slips` as `Not checked after 12:30: Refund window.`
 - No key, no notes text and no request or answer text is in the file.
 - The example above is invented.

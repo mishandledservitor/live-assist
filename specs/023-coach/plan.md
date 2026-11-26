@@ -2,7 +2,7 @@
 
 **Branch**: `023-coach` (cut from `022-coach-proof`) | **Date**: 2026-11-26 | **Spec**: [spec.md](spec.md)
 
-**Input**: Feature specification from `specs/023-coach/spec.md` (design decisions 122-129). Revised 2026-11-26 after red team round 1 (spec, last section): patterns run in stoppable workers (research R11), the record has one write path (R15), the limit is 300 answered requests with the last check outside it (R8).
+**Input**: Feature specification from `specs/023-coach/spec.md` (design decisions 122-129). Revised 2026-11-26 after red team round 1 (spec, last section): patterns run in stoppable workers (research R11), the record has one write path (R15), the limit is on readable answers with the last check outside it (R8). Revised again the same day after round 2, the last: the last check is made only in the Stop flow, within 20 seconds, never later and never while consent is held (R8); no stored status, one owner per field (R15, data-model.md); a mid-call match of the transcript question cannot switch Coach off by itself (R3); the limit is 360, the ceiling for 90 minutes.
 
 ## Summary
 
@@ -26,9 +26,9 @@ Details: [research.md](research.md), [data-model.md](data-model.md), [contracts/
 
 **Project Type**: Browser extension (single project).
 
-**Performance Goals**: a beat's local work in the service worker (reading the stores, the step, no checklist pattern) under 200 ms for a 90-minute meeting on the development machine; a pattern batch stopped at 250 ms; a transcription-key request answered within 100 ms whatever the matcher is doing (SC-011); the strip redraws only when a view arrives; the transcript's existing performance bounds unchanged.
+**Performance Goals**: a beat's local work in the service worker (reading the stores, the step, no checklist pattern) under 200 ms for a 90-minute meeting on the development machine; a pattern entry stopped at 100 ms; a transcription-key request answered within 100 ms whatever the matcher is doing (SC-011); the strip redraws only when a view arrives; the transcript's existing performance bounds unchanged.
 
-**Constraints**: no checklist pattern is run in `src/entrypoints/background/` or on the offscreen document's main thread (a lint boundary forbids importing `src/core/coach/match.ts` there); every write of a coach record goes through `CoachRepo.update`. `src/core/coach/` stays platform-free and never imports `src/core/captions` (022 R12). `COACH_PROMPT` is not edited. The offscreen document reads no key. No coach text enters `src/core/export/transcript-file.ts`, `merged-transcript.ts` or `meeting-files.ts`. Real calls never enter the checkout (022 FR-023).
+**Constraints**: no checklist pattern is run in the service worker, on the offscreen document's main thread or on the side panel's main thread (a lint boundary allows `match.ts`, `compilePattern`, `patternMatches`, `parseChecklist`, `approvedLineClashes` and `stressCheck` only in the two worker files, `spikes/` and tests); every write of a coach record goes through `CoachRepo.update`, in the service worker only; no request is ever made for a meeting outside its run and its Stop flow. `src/core/coach/` stays platform-free and never imports `src/core/captions` (022 R12). `COACH_PROMPT` is not edited. The offscreen document reads no key. No coach text enters `src/core/export/transcript-file.ts`, `merged-transcript.ts` or `meeting-files.ts`. Real calls never enter the checkout (022 FR-023).
 
 **Scale/Scope**: about 6 new core files and 4 changed; 3 new service-worker and offscreen files and 4 changed; 5 new panel components and about 8 changed files; 1 new store; about 20 new test files; 1 new invented call.
 
@@ -102,7 +102,7 @@ src/core/export/coach-record-file.ts          # new
 src/core/settings/schema.ts                   # changed: Settings.coach
 src/core/messaging/protocol.ts                # changed: contracts/coach-messages.md
 src/storage/db.ts, meeting-repo.ts            # changed: version 5, delete, orphans
-src/storage/coach-repo.ts                     # new: get, update (the one write path), closeInterrupted
+src/storage/coach-repo.ts                     # new: get, update (the one write path), listOpen
 src/storage/coach-checklist-store.ts          # new
 src/entrypoints/background/coach-session.ts   # new: one beat, the provider call
 src/entrypoints/background/coach-commands.ts  # new: the panel's commands
@@ -125,7 +125,7 @@ tests/fixtures/coach/checklist-v2.json, calls/call-06-next-step-at-end.*   # new
 ## Order of work
 
 0. T035 (the active tab's address in a real panel) and T036 (the owner's three answers) can start at once; T036 holds T021 and T023.
-1. The core changes and the harness (tasks T003 to T012, with T032's `match.ts` before T006): after these, `pnpm eval:coach --fixtures --dry-run` proves fix 2 and the unchanged ticks with no extension code written.
+1. The core changes and the harness (tasks T003 to T012, with T032's `match.ts` before T006; T037, the rate on a long real call, as soon as T009 is done): after these, `pnpm eval:coach --fixtures --dry-run` proves fix 2 and the unchanged ticks with no extension code written.
 2. Stores, settings, protocol (T013 to T015), the record's write path (T034) and the import worker (T033).
 3. The service worker, the matcher worker and the offscreen beat (T016 to T019, T032): after these the coach runs headless in the e2e build.
 4. The panel (T020 to T027).
