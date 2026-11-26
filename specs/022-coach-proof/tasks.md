@@ -50,12 +50,12 @@
 
 **Independent Test**: tests/unit/core/coach/request.test.ts, answer.test.ts and ticks.test.ts.
 
-- [ ] T015 [P] [US2] Write failing tests in tests/unit/core/coach/request.test.ts: the first turn carries the checklist block, the host's name and the lines with references; the consent item and pattern entries are not listed; a later turn carries only new and changed lines; earlier turns replay byte for byte; a changed line is sent again under the same reference; the brief travels as notes once and again when replaced; the re-judge question; no request without a yes, and none with nothing new
-- [ ] T016 [US2] Implement src/core/coach/prompt.ts and src/core/coach/request.ts (contracts/coach-request.md)
-- [ ] T017 [P] [US2] Write failing tests in tests/unit/core/coach/answer.test.ts: a plain object; a fenced object; prose around it; not JSON; wrong types dropped and counted; a bad line reference dropped; a suggestion of 20 words dropped; a suggestion with neither a line nor the notes mark dropped
-- [ ] T018 [US2] Implement src/core/coach/answer.ts
-- [ ] T019 [P] [US2] Write failing tests in tests/unit/core/coach/ticks.test.ts: a valid tick; the host's line never ticks the other party's item; an unidentified line ticks nothing; a reference never sent ticks nothing; the consent item is never ticked by an answer; a tick stays when a later answer omits it; a relabelled, corrected or split line withdraws its tick and queues the item; a re-judged item ticks again on a valid line; a judged slip needs a host line; the must-hit clock starts at the first named other party and reports an item open two minutes later
-- [ ] T020 [US2] Implement src/core/coach/ticks.ts
+- [X] T015 [P] [US2] Write failing tests in tests/unit/core/coach/request.test.ts: the first turn carries the checklist block, the host's name and the lines with references; the consent item and pattern entries are not listed; a later turn carries only new and changed lines; earlier turns replay byte for byte; a changed line is sent again under the same reference; the brief travels as notes once and again when replaced; the re-judge question; no request without a yes, and none with nothing new
+- [X] T016 [US2] Implement src/core/coach/prompt.ts and src/core/coach/request.ts (contracts/coach-request.md)
+- [X] T017 [P] [US2] Write failing tests in tests/unit/core/coach/answer.test.ts: a plain object; a fenced object; prose around it; not JSON; wrong types dropped and counted; a bad line reference dropped; a suggestion of 20 words dropped; a suggestion with neither a line nor the notes mark dropped
+- [X] T018 [US2] Implement src/core/coach/answer.ts
+- [X] T019 [P] [US2] Write failing tests in tests/unit/core/coach/ticks.test.ts: a valid tick; the host's line never ticks the other party's item; an unidentified line ticks nothing; a reference never sent ticks nothing; the consent item is never ticked by an answer; a tick stays when a later answer omits it; a relabelled, corrected or split line withdraws its tick and queues the item; a re-judged item ticks again on a valid line; a judged slip needs a host line; the must-hit clock starts at the first named other party and reports an item open two minutes later
+- [X] T020 [US2] Implement src/core/coach/ticks.ts
 
 **Checkpoint**: the whole core passes on hand-built lines.
 

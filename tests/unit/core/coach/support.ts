@@ -1,5 +1,5 @@
 // Hand-built lines for the 022 coach tests. Every name and sentence here is invented.
-import type { Checklist } from '@/core/coach/checklist';
+import { parseChecklist, type Checklist } from '@/core/coach/checklist';
 import type { Meeting, TranscriptSegment } from '@/core/transcript/model';
 
 export const HOST = 'Dana Whitlock';
@@ -63,3 +63,10 @@ export const RAW_CHECKLIST = {
   ],
   approvedLines: ["If you're not happy within 30 days of your first payment, we refund it in full."],
 } as const;
+
+/** The parsed test checklist, or a variant of it. */
+export function parsed(raw: unknown = structuredClone(RAW_CHECKLIST)): Checklist {
+  const result = parseChecklist(raw);
+  if (!result.ok) throw new Error(result.errors.join('; '));
+  return result.checklist;
+}
