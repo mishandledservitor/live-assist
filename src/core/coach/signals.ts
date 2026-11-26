@@ -28,15 +28,18 @@ function hostShare(lines: readonly CoachLine[]): number | null {
   let host = 0;
   let other = 0;
   let unknown = 0;
+  let named = false;
   for (const line of lines) {
     const n = wordCount(line.text);
     if (line.role === 'host') host += n;
-    else if (line.role === 'other') other += n;
-    else unknown += n;
+    else if (line.role === 'other') {
+      other += n;
+      named = true;
+    } else unknown += n;
   }
   const identified = host + other;
   const total = identified + unknown;
-  if (total === 0 || identified < MIN_IDENTIFIED * total || host <= MIN_SHARE * identified) return null;
+  if (!named || total === 0 || identified < MIN_IDENTIFIED * total || host <= MIN_SHARE * identified) return null;
   return Math.round((host / identified) * 100);
 }
 

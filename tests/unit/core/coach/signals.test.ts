@@ -41,6 +41,13 @@ describe('callSignals: the share of words', () => {
     expect(callSignals(under).hostShare).toBeNull();
   });
 
+  it('is null when no named other party spoke, even if the host holds every identified word', () => {
+    expect(callSignals(linesOf([seg(1, 'host', words(50), 0)])).hostShare).toBeNull();
+    expect(
+      callSignals(linesOf([seg(1, 'host', words(50), 0), seg(2, 'others', words(5), 60_000)])).hostShare,
+    ).toBeNull();
+  });
+
   it('is null for a call with no words', () => {
     expect(callSignals([]).hostShare).toBeNull();
     expect(callSignals(linesOf([seg(1, 'host', ' ', 0)])).hostShare).toBeNull();
