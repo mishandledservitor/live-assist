@@ -260,6 +260,17 @@ describe('CoachStrip: doubts (T9, T10)', () => {
     expect(within(region()).getByRole('button', { name: 'Doubts: 1' }).getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('a list shown without asking can be closed with the button, and opened again', () => {
+    strip(coachViewFixture({ doubts, doubtsListed: true }));
+    const button = within(region()).getByRole('button', { name: 'Doubts: 1' });
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(within(region()).queryByText(/afford/)).toBeNull();
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(within(region()).getByText(/afford/)).toBeTruthy();
+  });
+
   it('reads Doubts: 0 once every doubt is dealt with, and with none', () => {
     strip(coachViewFixture({ doubts: [doubt('5', 'Unsure.', 1000, true)] }));
     expect(within(region()).getByRole('button', { name: 'Doubts: 0' })).toBeTruthy();

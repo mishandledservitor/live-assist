@@ -134,14 +134,15 @@ export function CoachStrip({
   onRetry,
   footer,
 }: CoachStripProps) {
-  const [doubtsOpen, setDoubtsOpen] = useState(false);
+  // The user's choice for the doubts list; until there is one the view says (it lists them itself from the closing minute).
+  const [doubtsChoice, setDoubtsChoice] = useState<boolean | null>(null);
   const declined = view.status === 'declined';
   // After Stop (FR-040, FR-041): the points are final and only doubts and the slip warning can still be changed.
   const finished = view.status === 'closing' || view.status === 'ended';
   const on = view.status !== 'off' && !declined;
   const pause = pauseLine(view);
   const openDoubts = view.doubts.filter((d) => !d.dealtWith);
-  const doubtsShown = view.doubtsListed || doubtsOpen;
+  const doubtsShown = doubtsChoice ?? view.doubtsListed;
   const { slip, suggestion } = view;
   return (
     <section aria-label="Coach" aria-live="off" className="coach-strip">
@@ -238,7 +239,7 @@ export function CoachStrip({
           type="button"
           className="coach-doubts-button"
           aria-expanded={doubtsShown}
-          onClick={() => setDoubtsOpen(!doubtsOpen)}
+          onClick={() => setDoubtsChoice(!doubtsShown)}
         >
           Doubts: {openDoubts.length}
         </button>
