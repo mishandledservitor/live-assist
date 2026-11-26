@@ -162,6 +162,27 @@ describe('useCoach: a stored meeting', () => {
     }
   });
 
+  it('a stored meeting with no coach record is never asked about: no coach/view, so nothing happens in the worker', async () => {
+    const { api } = fakeCoachApi({ views: { m1: coachViewFixture({ status: 'ended' }) } });
+    const recordExists = vi.fn(() => Promise.resolve(false));
+    const { result } = renderHook(() => useCoach(api, stored(), { recordExists }));
+    await waitFor(() => expect(recordExists).toHaveBeenCalledWith('m1'));
+    await act(() => Promise.resolve());
+    expect(api.view).not.toHaveBeenCalled();
+    expect(result.current.view).toBeNull();
+  });
+
+  it('a stored meeting with a coach record is read, and a record that cannot be checked is not asked about', async () => {
+    const view = coachViewFixture({ status: 'ended' });
+    const { api } = fakeCoachApi({ views: { m1: view } });
+    const { result } = renderHook(() => useCoach(api, stored(), { recordExists: () => Promise.resolve(true) }));
+    await waitFor(() => expect(result.current.view).toEqual(view));
+    const failing = fakeCoachApi({ views: { m1: view } });
+    renderHook(() => useCoach(failing.api, stored(), { recordExists: () => Promise.reject(new Error('no db')) }));
+    await act(() => Promise.resolve());
+    expect(failing.api.view).not.toHaveBeenCalled();
+  });
+
   it('a meeting that has just stopped is read until its record is closed: running, then closing, then ended', async () => {
     vi.useFakeTimers();
     try {

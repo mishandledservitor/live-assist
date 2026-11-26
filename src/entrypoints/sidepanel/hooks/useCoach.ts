@@ -29,8 +29,17 @@ const CLOSING_POLL_MS = 2000;
 /** A stopped meeting's record is read again for at most this long: it is closed within 30 seconds, or by the next read. */
 const CLOSING_POLL_LIMIT_MS = 60_000;
 
-export function useCoach(api: CoachApi | undefined, live: CoachLive, options: { pollMs?: number } = {}): CoachState {
+export function useCoach(
+  api: CoachApi | undefined,
+  live: CoachLive,
+  options: {
+    pollMs?: number;
+    /** Whether a stored meeting has a coach record (the panel's own read, no message). Absent: every stored meeting is read. */
+    recordExists?: (meetingId: string) => Promise<boolean>;
+  } = {},
+): CoachState {
   const pollMs = options.pollMs ?? CLOSING_POLL_MS;
+  const recordExists = options.recordExists;
   const meetingId = live.meeting?.id ?? null;
   const running = live.connected && live.meeting !== null && live.meeting.endedAt === null;
   const fromPort = running && live.coach !== null && live.coach.meetingId === meetingId ? live.coach : null;
@@ -41,17 +50,22 @@ export function useCoach(api: CoachApi | undefined, live: CoachLive, options: { 
   if (fromPort !== null && held?.source !== fromPort) setHeld({ view: fromPort, source: fromPort });
   const view = api && held !== null && held.view.meetingId === meetingId ? held.view : null;
 
-  // A stored meeting, or one that has just stopped here: read the record.
+  // A stored meeting, or one that has just stopped here: read the record, but only for a meeting that has one. Asking the
+  // service worker about a meeting without Coach would still make it look at (and close) records; whether a record exists is
+  // answered by the panel's own read of the local database, which sends nothing and changes nothing.
   useEffect(() => {
     if (!api || meetingId === null || running) return;
     let current = true;
-    void api.view(meetingId).then(
-      (next) => current && next && setHeld({ view: next, source: null }),
-      () => undefined,
-    );
+    void (async () => {
+      if (recordExists && !(await recordExists(meetingId))) return;
+      const next = await api.view(meetingId);
+      if (current && next) setHeld({ view: next, source: null });
+    })().catch(() => undefined);
     return () => {
       current = false;
     };
+    // `recordExists` is the caller's function of the meeting alone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, meetingId, running]);
 
   // Stop is not one event for the panel: the offscreen document sends the ended snapshot before the service worker has moved

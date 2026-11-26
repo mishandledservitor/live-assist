@@ -224,6 +224,21 @@ describe('App: no coach, no change (FR-028, with Coach off the panel renders as 
   });
 });
 
+describe('App: a stored meeting without Coach', () => {
+  it('sends the service worker nothing for a meeting that has no coach record, whatever Coach’s setting is', async () => {
+    const meeting = storedMeeting();
+    const { api } = fakeCoachApi({ views: { m1: coachViewFixture({ status: 'ended' }) } });
+    const transcripts = fakeTranscriptsApi([{ meeting, segments: lines() }]);
+    const meetings = fakeMeetingApi({ meeting, segments: lines() });
+    render(<App api={ready()} meetings={meetings.api} coach={api} transcripts={transcripts.api} />);
+    await screen.findByRole('button', { name: 'Download transcript' });
+    await waitFor(() => expect(transcripts.api.coachRecord).toHaveBeenCalled());
+    await act(() => Promise.resolve());
+    expect(api.view).not.toHaveBeenCalled();
+    expect(screen.queryByRole('region', { name: 'Coach' })).toBeNull();
+  });
+});
+
 describe('App: after Stop (T027)', () => {
   it('a closed record has Download coach record in the strip, which saves the coach file and nothing of the transcript', async () => {
     const meeting = storedMeeting();

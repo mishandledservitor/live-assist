@@ -87,7 +87,18 @@ function MainView({
   transcripts?: TranscriptsApi | undefined;
 }) {
   const transcriptRef = useRef<TranscriptHandle>(null);
-  const coachState = useCoach(coach, live);
+  // A stored meeting is asked about only when the panel's own read finds a coach record for it; a read that fails finds none.
+  const coachState = useCoach(coach, live, {
+    ...(transcripts
+      ? {
+          recordExists: (id: string) =>
+            transcripts.coachRecord(id).then(
+              (r) => r !== null,
+              () => false,
+            ),
+        }
+      : {}),
+  });
   // 017 (design decision 103): with Ask off the main view is as without the chat and notes APIs. Unmounting the Ask
   // area stops an answer still arriving (useChat, 014 research R3) and drops a waiting question and unsent text.
   const ask = loaded.settings.askEnabled;
