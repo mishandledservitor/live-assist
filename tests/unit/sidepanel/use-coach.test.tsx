@@ -98,6 +98,33 @@ describe('useCoach: a running meeting', () => {
     expect(result.current.view?.status).toBe('off');
   });
 
+  it('started(): once Start has succeeded the record is read at once, so the strip draws before the first beat, and asks for no request', async () => {
+    const view = coachViewFixture({ answered: 0 });
+    const { api } = fakeCoachApi({ views: { m1: view } });
+    const { result } = renderHook(() => useCoach(api, runningInput(), { recordExists: () => Promise.resolve(true) }));
+    expect(result.current.view).toBeNull();
+    await act(() => result.current.started('m1'));
+    expect(api.view).toHaveBeenCalledExactlyOnceWith('m1');
+    expect(result.current.view).toEqual(view);
+    for (const call of [api.set, api.ruling, api.doubt, api.dismissSlip, api.retry])
+      expect(call).not.toHaveBeenCalled();
+  });
+
+  it('started(): a meeting that has no coach record is not asked about, and the port view that follows replaces the read one', async () => {
+    const { api } = fakeCoachApi({ views: { m1: coachViewFixture({ answered: 0 }) } });
+    const none = renderHook(() => useCoach(api, runningInput(), { recordExists: () => Promise.resolve(false) }));
+    await act(() => none.result.current.started('m1'));
+    expect(api.view).not.toHaveBeenCalled();
+    expect(none.result.current.view).toBeNull();
+    const some = renderHook((p: Input) => useCoach(api, p, { recordExists: () => Promise.resolve(true) }), {
+      initialProps: runningInput(),
+    });
+    await act(() => some.result.current.started('m1'));
+    expect(some.result.current.view?.answered).toBe(0);
+    some.rerender(runningInput({ coach: coachViewFixture({ answered: 1 }) }));
+    expect(some.result.current.view?.answered).toBe(1);
+  });
+
   it('with no coach api there is no view and no call', () => {
     const view = coachViewFixture();
     const { result } = renderHook(() => useCoach(undefined, runningInput({ coach: view })));

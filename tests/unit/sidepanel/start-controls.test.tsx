@@ -57,6 +57,20 @@ describe('StartControls', () => {
     expect(api.start).toHaveBeenCalledWith({ kind: 'auto' });
   });
 
+  it('tells the panel which meeting started once Start has succeeded, and not when it was refused', async () => {
+    const onStarted = vi.fn();
+    const ok = setup({ onStarted });
+    fireEvent.click(button('Start'));
+    await waitFor(() => expect(onStarted).toHaveBeenCalledExactlyOnceWith('m9'));
+    expect(ok.onChanged).toHaveBeenCalled();
+    cleanup();
+    const refused = vi.fn();
+    setup({ onStarted: refused }, { ok: false, error: 'not-invoked' });
+    fireEvent.click(button('Start'));
+    await screen.findByRole('alert');
+    expect(refused).not.toHaveBeenCalled();
+  });
+
   it.each<[StartError, RegExp]>([
     [
       'not-invoked',

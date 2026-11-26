@@ -158,6 +158,7 @@ function MainView({
         running={running}
         meeting={live.meeting}
         onChanged={live.refresh}
+        onStarted={(id) => void coachState.started(id)}
         consentReminder={loaded.settings.consentReminder}
         active={!hidden}
         onOpenSettings={onOpenSettings}

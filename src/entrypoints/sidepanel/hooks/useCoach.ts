@@ -22,6 +22,11 @@ export interface CoachState {
   doubt(key: string, dealtWith: boolean): Promise<void>;
   dismissSlip(): Promise<void>;
   retry(): Promise<void>;
+  /**
+   * Start has just succeeded for this meeting: read its record once, so the strip draws before the first beat (about 15
+   * seconds). A read, never a request; nothing is sent for a meeting that has no coach record.
+   */
+  started(meetingId: string): Promise<void>;
 }
 
 /** The last check takes up to 30 seconds (A5); read again this often until the record is closed. */
@@ -109,8 +114,21 @@ export function useCoach(
       setHeld({ view: reply, source: fromPort });
   };
 
+  const started = async (id: string) => {
+    if (!api) return;
+    try {
+      if (recordExists && !(await recordExists(id))) return;
+      const next = await api.view(id);
+      // Shown once the panel's own meeting is this one; a port view that arrives later replaces it.
+      if (next && next.meetingId === id) setHeld({ view: next, source: null });
+    } catch {
+      // The first beat brings the view.
+    }
+  };
+
   return {
     view,
+    started,
     set: (on) => run((a, id, o) => a.set(id, on, o)),
     ruling: (answer) => run((a, id, o) => a.ruling(id, answer, o)),
     doubt: (key, dealtWith) => run((a, id, o) => a.doubt(id, key, dealtWith, o)),

@@ -20,6 +20,8 @@ export interface StartControlsProps {
   meeting: Meeting | null;
   /** Something started or stopped: the panel reconnects / reloads. */
   onChanged: () => void;
+  /** 023: a meeting started successfully; Coach reads its record so the strip draws at once. */
+  onStarted?: ((meetingId: string) => void) | undefined;
   /** Settings: show the consent reminder on every Start (FR-007). */
   consentReminder: boolean;
   /** 006: false while another screen shows; an open consent reminder is cancelled then (nothing starts). */
@@ -43,6 +45,7 @@ export function StartControls({
   running,
   meeting,
   onChanged,
+  onStarted,
   consentReminder,
   active = true,
   badge,
@@ -94,8 +97,10 @@ export function StartControls({
       setAskingConsent(false);
       setFailure(null);
       const result = await api.start(language);
-      if (result.ok) onChanged();
-      else setFailure(result.runningTabTitle === undefined ? { error: result.error } : result);
+      if (result.ok) {
+        onChanged();
+        onStarted?.(result.meetingId);
+      } else setFailure(result.runningTabTitle === undefined ? { error: result.error } : result);
     });
 
   const stop = () =>

@@ -224,6 +224,35 @@ describe('App: no coach, no change (FR-028, with Coach off the panel renders as 
   });
 });
 
+describe('App: Start with a coach record', () => {
+  it('reads the record once Start succeeds, so the strip draws before the first beat, and calls nothing else', async () => {
+    const meeting: Meeting = storedMeeting({ id: 'm-new', endedAt: null, endReason: null });
+    const fake = fakeMeetingApi(null);
+    let emit: (e: unknown) => void = () => undefined;
+    const meetings = {
+      ...fake.api,
+      connect: vi.fn((onEvent: (e: unknown) => void) => {
+        emit = onEvent;
+        return () => undefined;
+      }),
+    };
+    const { api } = fakeCoachApi({ views: { 'm-new': coachViewFixture({ meetingId: 'm-new', answered: 0 }) } });
+    const transcripts = fakeTranscriptsApi([{ meeting, segments: lines('m-new'), coach: storedCoachRecord('m-new') }]);
+    const settings = fakeSettingsApi({ userName: 'Alex', firstRunComplete: true, consentReminder: false }, 'a1b2').api;
+    render(<App api={settings} meetings={meetings} coach={api} transcripts={transcripts.api} />);
+    await waitFor(() => expect(meetings.connect).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole('button', { name: /^start$/i }));
+    await waitFor(() => expect(api.view).toHaveBeenCalledWith('m-new'));
+    // The meeting is now running, but the live port has no coach view yet (the first beat is about 15 seconds away).
+    const status = reduceStatus(initialStatus(), { type: 'capture', state: 'starting' });
+    act(() => emit({ type: 'live/snapshot', meeting, segments: lines('m-new'), partials: [], status }));
+    await within(await screen.findByRole('region', { name: 'Coach' })).findByText('0 of 360');
+    expect(api.view).toHaveBeenCalledTimes(1);
+    for (const call of [api.set, api.ruling, api.doubt, api.dismissSlip, api.retry])
+      expect(call).not.toHaveBeenCalled();
+  });
+});
+
 describe('App: a stored meeting without Coach', () => {
   it('sends the service worker nothing for a meeting that has no coach record, whatever Coach’s setting is', async () => {
     const meeting = storedMeeting();
