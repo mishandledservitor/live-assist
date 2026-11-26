@@ -42,8 +42,8 @@ Import limits, checked by the importer on top of the format's rules (FR-005): fi
 | `patternSlips` | `{ entry, lineId, atMs }[]` | |
 | `dismissedSlip` | `{ entry, lineId }` or null | the warning last dismissed |
 | `doubts` | `{ key, text, lineId, lineText, atMs, dealtWith: boolean }[]` | inside `ticks`. `key` is the line id and the words (the commands name a doubt by it); `lineText` is the line as it was when logged, so a changed line withdraws the doubt; it is never shown or written to the record file |
-| `suggestion` | `{ text, lineId or null, fromNotes, shownAtMs }` or null | |
-| `overdue` | `Record<itemId, minute>` | first minute each item was seen overdue |
+| `suggestion` | `{ text, lineId or null, lineText or null, fromNotes, shownAtMs }` or null | `lineText` is the line as it was when the suggestion appeared: a change to the line takes the suggestion away. Never shown |
+| `overdue` | `Record<itemId, minute>` | the due minute (the item's `dueBy`, or 2) at which the beat first saw the item overdue; never set for an item due by the end |
 | `counts` | `{ readable, unreadable, failures, dropped, ignored, withdrawn }` | `readable` is what the limit of 360 counts; the last check is not counted |
 | `checkedUntilMs` | number | the end of the latest line an answered request covered |
 | `unchecked` | `{ fromMs: number; why: 'off' or 'no-key' or 'held' or 'declined' or 'failed' or 'interrupted' }` or null | owner: Stop. Set when the record closes without the call being checked to its end. `held`: stopped while waiting for the user's ruling, from the time the hold began. `failed`: the last check failed or ran out of its 20 seconds. `interrupted`: a crash, or a last check the browser cut short |
@@ -51,7 +51,7 @@ Import limits, checked by the importer on top of the format's rules (FR-005): fi
 | `usage` | `ChatUsage` | totals |
 | `inFlight` | `{ token: string; since: number }` or null | a beat's result is applied only while its token is still here (research R15); older than 40 s with no live request is a lost request, cleared without a failure |
 | `turns` | `CoachTurn[]` | removed when `status` becomes `ended` |
-| `final` | `{ at: number; lastCheck: boolean; items: { id, state: 'done' or 'not-done' or 'not-checked', lineId, atMs, overdueMinute }[]; slips; doubts; signals: { hostShare: number or null; questionsBunched: boolean } }` or null | written once, at the end |
+| `final` | `{ at: number; lastCheck: boolean; items: { id, state: 'done' or 'not-done' or 'not-checked', lineId, atMs, overdueMinute }[]; slips: { entry, lineId, atMs, by: 'pattern' or 'model' }[]; doubts: { key, text, lineId, atMs }[]; signals: { hostShare: number or null; questionsBunched: boolean } }` or null | written once, at the end by `closeRecord`. `at` is the end of the call's last line; every `atMs` is the start of the cited line (null for the point ticked by the confirmation, which has `lineId: null`); the doubts' flags stay in `ticks.doubts` where a command can still change them. A `closeRecord` told there was no reason but with lines left unchecked reads it as `interrupted` |
 
 Written only by the service worker, only after the meeting has started successfully, and only through `CoachRepo.update(meetingId, change)`: one read-modify-write transaction per change, queued per meeting (FR-060). The offscreen document and the side panel never write it. Deleted with the meeting in `MeetingRepo.deleteMeeting`'s transaction.
 
