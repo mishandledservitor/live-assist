@@ -262,6 +262,51 @@ describe('FR-062: every send is checked at the moment of sending', () => {
     });
   });
 
+  describe('a look that throws before anything is sent is not a failed request', () => {
+    const throwing = (w: World) => ({
+      ...w.credentials,
+      providerFor: () => Promise.reject(new Error('the key store is unavailable')),
+    });
+
+    it('a beat: nothing is sent, no failure is counted, no retry is scheduled and the request is cleared', async () => {
+      const w = world();
+      seed(w);
+      await sessionFor(w, { credentials: throwing(w) }).beat(ID, w.matches());
+      expect(w.provider.requests).toHaveLength(0);
+      const record = stored(w);
+      expect(record.inFlight).toBeNull();
+      expect(record.counts).toMatchObject({ failures: 0, readable: 0 });
+      expect(record.run).toMatchObject({ notReadable: 0, nextTryAtMs: null, lastKind: null });
+    });
+
+    it('a beat whose wait for the write queue throws: the same', async () => {
+      const w = world();
+      seed(w);
+      const real = w.store.update.bind(w.store);
+      let calls = 0;
+      w.store.update = (id, c) => {
+        calls += 1;
+        return calls === 2 ? Promise.reject(new Error('the store failed')) : real(id, c);
+      };
+      await sessionFor(w).beat(ID, w.matches());
+      expect(w.provider.requests).toHaveLength(0);
+      expect(stored(w).counts).toMatchObject({ failures: 0, readable: 0 });
+      expect(stored(w).run).toMatchObject({ notReadable: 0, nextTryAtMs: null });
+      expect(stored(w).inFlight).toBeNull();
+    });
+
+    it('the last check: nothing is sent and the record is not closed as failed', async () => {
+      const w = world();
+      seed(w);
+      ended(w);
+      await sessionFor(w, { credentials: throwing(w) }).finish(ID, w.matches());
+      expect(w.provider.requests).toHaveLength(0);
+      expect(stored(w)).toMatchObject({ phase: 'ended' });
+      expect(stored(w).unchecked?.why).not.toBe('failed');
+      expect(stored(w).counts.failures).toBe(0);
+    });
+  });
+
   it('makes no request while consent is held, and none once it is declined', async () => {
     const w = world({ segments: HELD_CALL });
     seed(w);

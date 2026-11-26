@@ -200,7 +200,9 @@ export type RequestRefusal =
   | 'in-flight'
   | 'limit'
   | 'retry-spacing'
-  | 'waiting-for-you';
+  | 'waiting-for-you'
+  /** The last look itself failed, before anything was sent: not a refusal of the record, and never a failed request. */
+  | 'look-failed';
 
 /**
  * The one place FR-062 is decided: whether a request may be made now, read at the moment of sending. All of these hold

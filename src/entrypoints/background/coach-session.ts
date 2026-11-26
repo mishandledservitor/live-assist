@@ -220,7 +220,11 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
     live.set(meetingId, entry);
     let timer: unknown = null;
     try {
-      const may = await mayStillSend(meetingId, record, request.token, request.final, nowMs);
+      // A look that throws (the key store, the queue's barrier) has sent nothing: not a request, so not a failure either.
+      const may = await mayStillSend(meetingId, record, request.token, request.final, nowMs).catch((error: unknown) => {
+        deps.logger.warn('coach look failed', { kind: kindOf(error) });
+        return { ok: false, why: 'look-failed', provider: null } as const;
+      });
       const { provider } = may;
       if (entry.controller.signal.aborted) return { kind: 'aborted' };
       // No provider for a key that the status read found: the key went. Not sent, and said so (never a failure).
