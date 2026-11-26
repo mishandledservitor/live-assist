@@ -293,6 +293,45 @@ describe('consent in the beat', () => {
     expect(kept.record.consentOff).toBe(true);
   });
 
+  it('keeps a hold when the consent pattern is switched off while consent is held (FR-014): only a ruling lifts it', () => {
+    const held = prepareBeat(record(), input({ segments: ASKED_AGAIN, nowMs: 60_000 }));
+    expect(held.record.consent.state).toBe('hold');
+    const overran = {
+      ...matchesOf(checklist, coachLines(MEETING, ASKED_AGAIN, 1e9)),
+      consentOff: true,
+      asked: [] as string[],
+    };
+    const later = prepareBeat(held.record, input({ segments: ASKED_AGAIN, nowMs: 75_000, matches: overran }));
+    expect(later.record.consentOff).toBe(true);
+    expect(later.record.consent).toMatchObject({ state: 'hold', hostLine: 'm1:mixed:6', answerLine: 'm1:mixed:7' });
+    expect(later.refusal).toBe('held');
+    expect(later.request).toBeNull();
+    // And it stays held on every later beat.
+    const again = prepareBeat(later.record, input({ segments: ASKED_AGAIN, nowMs: 90_000, matches: overran }));
+    expect(again.record.consent.state).toBe('hold');
+    expect(again.request).toBeNull();
+  });
+
+  it('with the consent pattern switched off, the user’s ruling still lifts the hold or declines it', () => {
+    const held = prepareBeat(record(), input({ segments: ASKED_AGAIN, nowMs: 60_000 })).record;
+    const overran = {
+      ...matchesOf(checklist, coachLines(MEETING, ASKED_AGAIN, 1e9)),
+      consentOff: true,
+      asked: [] as string[],
+    };
+    const pair = { hostLine: 'm1:mixed:6', answerLine: 'm1:mixed:7' };
+    const agreed = prepareBeat(
+      { ...held, hostRuling: { answer: 'agreed' as const, ...pair } },
+      input({ segments: ASKED_AGAIN, nowMs: 75_000, matches: overran }),
+    );
+    expect(agreed.record.consent.state).toBe('yes');
+    const declined = prepareBeat(
+      { ...held, hostRuling: { answer: 'declined' as const, ...pair } },
+      input({ segments: ASKED_AGAIN, nowMs: 75_000, matches: overran }),
+    );
+    expect(declined.record.consent.state).toBe('declined');
+  });
+
   it('keeps the entries that were switched off, from the matches', () => {
     const matches = { ...matchesOf(checklist, []), off: ['trial'] };
     const next = prepareBeat(record(), input({ matches })).record;

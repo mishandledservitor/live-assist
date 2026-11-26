@@ -117,7 +117,10 @@ export function prepareBeat(record: CoachRecord, input: BeatInput): PreparedBeat
   ];
 
   // Consent: declined is final; otherwise it follows the lines and the user's ruling on the pair (FR-014).
-  const asked = consentOff ? [] : input.matches.asked;
+  // With the consent pattern switched off no new question is heard, but a hold already in place is not lifted by that: it
+  // goes on resting on the question line it names, so that only the user's ruling (or the lines changing) can end it (FR-014).
+  const held = record.consent.state === 'hold' && !input.lineMode ? record.consent.hostLine : null;
+  const asked = consentOff ? (held !== null ? [held] : []) : input.matches.asked;
   let gate: ConsentState;
   let consentAssumed = false;
   let consent: RecordConsent = record.consent;
