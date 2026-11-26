@@ -8,7 +8,7 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Confirm the baseline: run `pnpm lint`, `pnpm typecheck` and `pnpm test` on the branch before any code change and note the result here (no file changes). 022's note applies: the timing bounds in `tests/unit/core/export/merged-transcript-speed.test.ts` and `tests/unit/sidepanel/transcript-perf.test.tsx` can fail on a busy machine on unchanged code.
+- [X] T001 Confirm the baseline: run `pnpm lint`, `pnpm typecheck` and `pnpm test` on the branch before any code change and note the result here (no file changes). 022's note applies: the timing bounds in `tests/unit/core/export/merged-transcript-speed.test.ts` and `tests/unit/sidepanel/transcript-perf.test.tsx` can fail on a busy machine on unchanged code. Result 2026-11-26 (`node_modules` was missing in the worktree, so `pnpm install --frozen-lockfile` was run first): `pnpm lint` clean; `pnpm typecheck` clean; `pnpm test` 3772 passed, 4 skipped, 1 failed (`merged-transcript-speed`, 3.6 s against 2 s, load average about 40 on the machine); rerun alone, `transcript-perf` passed (7 of 7) and `merged-transcript-speed` again missed its bound under the same load (3.8 s and 2.02 s).
 - [X] T002 Amend 001 FR-007, 003 FR-016, 017 FR-003 and FR-004 and 022 FR-001, FR-003 to FR-006 and FR-020, and record decisions 122-129 in `.specify/memory/design-decisions.md` (FR-056). Done with the spec, 2026-11-26.
 
 ## Phase 2: Foundational: the core and the harness (no extension code)
