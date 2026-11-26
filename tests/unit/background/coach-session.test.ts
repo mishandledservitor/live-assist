@@ -992,3 +992,39 @@ describe('no provider at the moment of sending (a key that vanished after the st
     expect(stored(w).counts.failures).toBe(0);
   });
 });
+
+describe('a store error while the beat replies does not end Coach for the meeting (contracts: `stop: true` is for real cases)', () => {
+  /** The store's `get` fails, once, from its `nth` call on; every other path is the world's own. */
+  const failingGet = (w: World, nth: number, times = 1) => {
+    let calls = 0;
+    return {
+      ...w.store,
+      get: (id: string) => {
+        calls += 1;
+        return calls >= nth && calls < nth + times ? Promise.reject(new Error('transient')) : w.store.get(id);
+      },
+    };
+  };
+
+  it('replies no view and no stop, so the clock keeps beating, and the next beat works', async () => {
+    const w = world();
+    seed(w);
+    w.settings.enabled = false; // a beat that asks nothing: its reply is the last read
+    const session = sessionFor(w, { records: failingGet(w, 2) });
+    const reply = await session.beat(ID, w.matches());
+    expect(reply).toEqual({ view: null, stop: false });
+    w.settings.enabled = true;
+    await w.advance(15_000);
+    const next = await session.beat(ID, w.matches());
+    expect(next.stop).toBe(false);
+    expect(next.view).not.toBeNull();
+    expect(w.provider.requests).toHaveLength(1);
+  });
+
+  it('still stops for the real cases: no record, and a record that has ended', async () => {
+    const w = world();
+    expect(await sessionFor(w).beat(ID, w.matches())).toEqual({ view: null, stop: true });
+    seed(w, { phase: 'ended' });
+    expect((await sessionFor(w).beat(ID, w.matches())).stop).toBe(true);
+  });
+});

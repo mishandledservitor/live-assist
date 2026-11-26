@@ -319,7 +319,14 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
 
   /** The view and whether the beat is over for this meeting: no record, no longer running, or declined (the contract's `stop`). */
   async function replyFor(meetingId: string): Promise<CoachBeatReply> {
-    const record = await deps.records.get(meetingId).catch(() => undefined);
+    // A store that fails to answer is not an ended meeting: this beat is skipped and the clock goes on. `stop` is only for a
+    // record that is not there, has ended or is closing, or was declined.
+    let record: CoachRecord | undefined;
+    try {
+      record = await deps.records.get(meetingId);
+    } catch {
+      return { view: null, stop: false };
+    }
     if (!record) return { view: null, stop: true };
     return { view: await viewOf(meetingId), stop: record.phase !== 'running' || record.consent.state === 'declined' };
   }
