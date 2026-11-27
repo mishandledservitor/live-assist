@@ -57,8 +57,11 @@ export interface StartControlsProps {
   notes?: ReactNode | ((coachTicked: boolean) => ReactNode);
   /** 023: Coach; absent, Start is as before. */
   coach?: CoachStart | undefined;
-  /** 023: Start was refused for Coach (`coach-unavailable`): the panel reads what is stored again. */
-  onCoachRefused?: ((error: 'coach-unavailable') => void) | undefined;
+  /**
+   * 023: Start was refused for Coach (`coach-unavailable`): the panel reads the checklist and the key status again, and
+   * the refusal is worded once it has (S9 or S10 if it now knows, the general Start-failure text if not).
+   */
+  onCoachRefused?: ((error: 'coach-unavailable') => void | Promise<void>) | undefined;
   /** 023: the moment of the user's confirmation; tests set it. */
   now?: () => number;
 }
@@ -138,8 +141,8 @@ export function StartControls({
         onChanged();
         onStarted?.(result.meetingId);
       } else {
+        if (result.error === 'coach-unavailable') await onCoachRefused?.(result.error);
         setFailure(result.runningTabTitle === undefined ? { error: result.error } : result);
-        if (result.error === 'coach-unavailable') onCoachRefused?.(result.error);
       }
     });
 

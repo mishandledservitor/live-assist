@@ -83,7 +83,7 @@ describe('importing a checklist (no pattern on the panel thread)', () => {
     expect(spawned[0]!.url).toContain('checklist-check.worker');
     expect(spawned[0]!.messages).toEqual([{ type: 'check', fileName: 'slow.json', text: FILE }]);
     expect(constructed).not.toContain(SLOW_PATTERN);
-    expect(within(group).getByText(/slow\.json · 1 points · imported/)).toBeTruthy();
+    expect(within(group).getByText(/slow\.json · 1 point · imported/)).toBeTruthy();
   });
 
   it('a file the worker refuses is never sent on and builds no pattern either', async () => {

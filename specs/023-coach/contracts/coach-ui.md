@@ -24,11 +24,11 @@ Nothing else changes. With Coach's setting off, only the Settings group's tick b
 | S3 | (removed 2026-11-27) | Coach's group has no provider choice of its own: Coach uses the chat provider (decision 130). The existing `Answers from` control under Questions is shown whenever Ask or Coach is on (decision 131). The id is not reused |
 | S4 | `Checklist` | heading over the import control |
 | S5 | `Import checklist` | button, no checklist stored |
-| S6 | `{name} · {n} points · imported {date}` | a checklist is stored |
+| S6 | `{name} · {n} points · imported {date}` | a checklist is stored; `1 point` for one, `{n} points` for two or more (owner's ruling, 2026-11-27); `{date}` is the app's existing en-US style, `Nov 27, 2026` |
 | S7 | `Replace` , `Remove` | buttons beside S6 |
 | S8 | `This file can't be used as a checklist:` | above the list of problems |
 | S9 | `Add a checklist to use Coach.` | setting on, no checklist |
-| S10 | `Add a {provider} key to use Coach.` | setting on, no key for the chat provider |
+| S10 | `Add an {provider} key to use Coach.` | setting on, no key for the chat provider |
 
 The key field is the existing `KeyBlock` for the chat provider and the retention text the existing `ChatRetention`, closed by default (018). They sit under Questions with the existing `Answers from` control, shown once whenever Ask or Coach is on (decision 131); the model list stays with Ask. `ChatRetention`'s text gains one sentence per provider, in setup and Settings (FR-052):
 
@@ -36,7 +36,7 @@ The key field is the existing `KeyBlock` for the chat provider and the retention
 |---|---|
 | S11 | `While Coach is on for a meeting, the transcript and that meeting's notes are also sent to {provider} during the call.` |
 
-The validator's error texts (S12, the set in `src/core/coach/checklist.ts` plus the four of version 2 and the four import limits) are listed one per line under S8.
+The validator's error texts (S12, the set in `src/core/coach/checklist.ts` plus the four of version 2 and the four import limits) are listed one per line under S8. A file that cannot be read or checked at all shows `The file could not be checked.` in the same place (owner's ruling, 2026-11-27: the text is reused for an unreadable file).
 
 ## Before Start
 
@@ -46,6 +46,8 @@ The validator's error texts (S12, the set in `src/core/coach/checklist.ts` plus 
 | M2 | `Coach works on Google Meet calls only.` | the active tab's address can be read and is not a Meet call; the box is disabled. If the address cannot be read (research R16, T035) the box stays enabled and a refused Start shows this line |
 
 While M1 is ticked the notes control is shown even with Ask off.
+
+A Start the service worker refuses with `coach-unavailable` does not say what is missing. The panel first reads the checklist and the key status again; if it then knows, it shows S9 or S10; if it still cannot tell, it shows the general Start-failure text the app already uses for an offscreen failure (`Transcription couldn't start because the audio capture failed. Press Start to try again; if it keeps failing, reload live-assist in chrome://extensions.`). No new string (owner's ruling, 2026-11-27).
 
 ## The consent step at Start, with Coach ticked
 
@@ -105,7 +107,7 @@ Pauses (one line, in the strip and in the status line's problems list):
 | P4 | `Coach paused: check billing for your {provider} account.` with `Try again` | billing |
 | P5 | `Coach paused: {provider} can't use this model right now.` with `Try again` | model-unavailable |
 | P6 | `Coach paused: the last answers couldn't be read. Trying again.` | two unreadable answers in a row |
-| P6b | `Coach paused: the answers couldn't be read.` with button `Try again` | five unreadable answers with no readable one between them |
+| P6b | `Coach paused: the answers couldn't be read.` with button `Try again` | five unreadable answers with no readable one between them, whatever request came last: five unreadable answers followed by a network failure are P6b, not P1b (P1b needs ten requests in a row) |
 | P7 | `Lines after {mm:ss} are checked when you press Stop.` | at the limit; not an alert, no problem tone |
 | P8 | `No longer checking: {label}.` | a never-say entry switched off for the meeting (FR-059) |
 | P9 | `No longer listening for the transcript question.` | a consent pattern switched off for the meeting (FR-059); Coach goes on |

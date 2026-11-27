@@ -347,6 +347,14 @@ describe('the status, rung by rung (data-model.md "Who owns what")', () => {
     expect(five.paused).toEqual({ reason: 'unreadable', retry: true });
   });
 
+  it('five unreadable answers with no readable one between them, the last request a network failure, is the unreadable pause (P6b), not P1b', () => {
+    // P6b's condition (five unreadable, no readable answer between them) holds whatever came last; P1b needs ten in a row.
+    const six = view(record({ run: run({ notReadable: 6, unreadable: 5, lastKind: 'network' }) }));
+    expect(six.paused).toEqual({ reason: 'unreadable', retry: true });
+    const mixed = view(record({ run: run({ notReadable: 10, unreadable: 3, lastKind: 'network' }) }));
+    expect(mixed.paused).toEqual({ reason: 'unreachable', retry: true });
+  });
+
   it('has no pause line when nothing failed', () => {
     expect(view(record()).paused).toBeNull();
     expect(view(record({ switch: 'off', run: run({ notReadable: 3, lastKind: 'network' }) })).paused).toBeNull();

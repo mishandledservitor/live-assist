@@ -89,7 +89,7 @@ function MainView({
   coach?: CoachApi | undefined;
   /** 023: what Start needs of Coach (the box, the consent step); absent, Start is as before. */
   coachStart?: CoachStart | undefined;
-  onCoachRefused?: (() => void) | undefined;
+  onCoachRefused?: (() => void | Promise<void>) | undefined;
   /** 023: reads the coach record for its download after Stop. */
   transcripts?: TranscriptsApi | undefined;
 }) {
@@ -386,7 +386,15 @@ function Panel({
         notes={notes}
         coach={coach}
         coachStart={coachOffer.start}
-        onCoachRefused={coachOffer.recheck}
+        onCoachRefused={async () => {
+          // The key status is read again with the checklist: Settings may have changed in another panel.
+          await coachOffer.recheck();
+          try {
+            onLoaded(await api.load());
+          } catch {
+            // The panel's view stays as it was.
+          }
+        }}
         transcripts={transcripts}
       />
       <SettingsScreen hidden={screen !== 'settings'} onBack={backToMain} headingRef={settingsHeadingRef}>

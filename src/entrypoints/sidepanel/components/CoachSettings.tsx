@@ -116,7 +116,7 @@ export function CoachSettings({
           />
           {info ? (
             <p className="field-row">
-              {`${info.name} · ${info.items} points · imported ${importedOn(info.importedAt)}`}{' '}
+              {`${info.name} · ${info.items === 1 ? '1 point' : `${info.items} points`} · imported ${importedOn(info.importedAt)}`}{' '}
               <button type="button" className="secondary" onClick={choose} disabled={busy}>
                 Replace
               </button>{' '}

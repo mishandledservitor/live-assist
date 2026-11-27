@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StartResult } from '@/core/messaging/protocol';
+import { startErrorMessage } from '@/entrypoints/sidepanel/start-messages';
 import { CoachSwitch } from '@/entrypoints/sidepanel/components/CoachSwitch';
 import {
   StartControls,
@@ -243,13 +244,26 @@ describe('a refused Start (contracts/coach-messages.md; M2, S9, S10)', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Add a checklist to use Coach.');
     cleanup();
     await refused('coach-unavailable', { coach: { ...MEET, provider: 'anthropic', missing: 'key' } });
-    expect((await screen.findByRole('alert')).textContent).toBe('Add a Anthropic key to use Coach.');
+    expect((await screen.findByRole('alert')).textContent).toBe('Add an Anthropic key to use Coach.');
   });
 
-  it('coach-unavailable with nothing known to be missing shows nothing (the contract has no wording for it)', async () => {
+  it('coach-unavailable the panel still cannot place says the general Start-failure text, as for an offscreen failure', async () => {
     const { api } = await refused('coach-unavailable', { coach: { ...MEET, missing: null } });
     expect(api.start).toHaveBeenCalledTimes(1);
+    expect((await screen.findByRole('alert')).textContent).toBe(startErrorMessage('offscreen-failed'));
+  });
+
+  it('coach-unavailable waits for the panel to read the checklist and the key again before it says anything', async () => {
+    let finish: () => void = () => undefined;
+    const onCoachRefused = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const f = await refused('coach-unavailable', { coach: { ...MEET, missing: null }, onCoachRefused });
     expect(screen.queryByRole('alert')).toBeNull();
+    f.view.rerender(<StartControls {...f.all} coach={{ ...MEET, missing: 'key' }} onCoachRefused={onCoachRefused} />);
+    await act(async () => {
+      finish();
+      await Promise.resolve();
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe('Add an OpenAI key to use Coach.');
   });
 
   it('tells the panel, so it can read the checklist again', async () => {

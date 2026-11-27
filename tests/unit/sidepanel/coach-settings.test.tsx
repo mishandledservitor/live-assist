@@ -111,12 +111,12 @@ describe('Settings → Coach: what is shown while it is on (FR-002, FR-007)', ()
     expect(g.getByRole('heading', { name: 'Checklist' })).toBeTruthy();
     expect(g.getByRole('button', { name: 'Import checklist' })).toBeTruthy();
     expect(g.getByText('Add a checklist to use Coach.')).toBeTruthy();
-    expect(g.getByText('Add a OpenAI key to use Coach.')).toBeTruthy();
+    expect(g.getByText('Add an OpenAI key to use Coach.')).toBeTruthy();
   });
 
   it('names Anthropic, not Claude, when the chat provider is Anthropic and its key is missing', async () => {
     await renderSettings({ coach: true, provider: 'anthropic', hints: { anthropic: null, openai: 'abcd' } });
-    expect(within(group()).getByText('Add a Anthropic key to use Coach.')).toBeTruthy();
+    expect(within(group()).getByText('Add an Anthropic key to use Coach.')).toBeTruthy();
   });
 
   it('says nothing about a key that is there, and nothing about a checklist that is there', async () => {
@@ -127,8 +127,16 @@ describe('Settings → Coach: what is shown while it is on (FR-002, FR-007)', ()
   it('only the missing key is named when the checklist is there', async () => {
     await renderSettings({ coach: true, checklist: stored(), hints: { anthropic: null, openai: null } });
     const g = within(group());
-    expect(g.getByText('Add a OpenAI key to use Coach.')).toBeTruthy();
+    expect(g.getByText('Add an OpenAI key to use Coach.')).toBeTruthy();
     expect(g.queryByText('Add a checklist to use Coach.')).toBeNull();
+  });
+
+  it('says `1 point` for one point and `{n} points` for two or more (S6, ruled 2026-11-27)', async () => {
+    await renderSettings({ coach: true, checklist: stored({ items: 1 }) });
+    expect(within(group()).getByText('Discovery call · 1 point · imported Nov 27, 2026')).toBeTruthy();
+    cleanup();
+    await renderSettings({ coach: true, checklist: stored({ items: 2 }) });
+    expect(within(group()).getByText('Discovery call · 2 points · imported Nov 27, 2026')).toBeTruthy();
   });
 
   it('shows the name, the number of points and the date, with Replace and Remove (S6, S7)', async () => {
@@ -192,10 +200,10 @@ describe('Settings: the chat provider choice and its key, once, when Ask or Coac
 
   it('with Ask off and Coach on, choosing the other provider saves the chat provider and S10 follows it', async () => {
     const { api } = await renderSettings({ ask: false, coach: true, hints: { anthropic: null, openai: 'abcd' } });
-    expect(within(group()).queryByText(/Add a .* key/)).toBeNull();
+    expect(within(group()).queryByText(/Add an .* key/)).toBeNull();
     fireEvent.click(within(choice()!).getByRole('radio', { name: 'Claude' }));
     await waitFor(() => expect(api.saveChatSettings).toHaveBeenCalledWith({ provider: 'anthropic' }));
-    expect(await within(group()).findByText('Add a Anthropic key to use Coach.')).toBeTruthy();
+    expect(await within(group()).findByText('Add an Anthropic key to use Coach.')).toBeTruthy();
   });
 });
 

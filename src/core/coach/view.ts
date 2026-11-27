@@ -108,7 +108,11 @@ function pauseOf(record: Pick<CoachRecord, 'run'>): CoachView['paused'] {
             ? 'model'
             : isRefusal(kind)
               ? 'key'
-              : 'unreachable';
+              : // Five unreadable answers with no readable one between them are P6b whatever request came last; P1b is
+                // ten in a row in any mix (contracts/coach-ui.md).
+                record.run.unreadable >= UNREADABLE_WAIT
+                ? 'unreadable'
+                : 'unreachable';
   return { reason, retry: runWaitsForUser(record.run) };
 }
 

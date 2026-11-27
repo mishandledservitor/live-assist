@@ -10,7 +10,7 @@ export function providerName(provider: string): string {
 /** S9 and S10 (contracts/coach-ui.md): what Coach is missing, in the words of the Settings group; null when nothing is. */
 export function coachNeedsLine(missing: 'checklist' | 'key' | null, provider: string): string | null {
   if (missing === 'checklist') return 'Add a checklist to use Coach.';
-  if (missing === 'key') return `Add a ${providerName(provider)} key to use Coach.`;
+  if (missing === 'key') return `Add an ${providerName(provider)} key to use Coach.`;
   return null;
 }
 

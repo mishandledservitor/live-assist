@@ -14,8 +14,8 @@ export interface CoachOffer {
   start: CoachStart | undefined;
   /** The checklist was imported, replaced or removed in Settings. */
   checklistChanged: (info: CoachChecklistInfo) => void;
-  /** Read the stored checklist again (a refused Start says the panel's view may be stale). */
-  recheck: () => void;
+  /** Read the stored checklist again (a refused Start says the panel's view may be stale); settles once it has. */
+  recheck: () => Promise<void>;
 }
 
 export function useCoachOffer(
@@ -28,8 +28,14 @@ export function useCoachOffer(
 ): CoachOffer {
   const [checklist, setChecklist] = useState<CoachChecklistInfo | undefined>(undefined);
   const [address, setAddress] = useState<'meet' | 'other' | 'unknown'>('unknown');
-  const [version, setVersion] = useState(0);
-  const recheck = useCallback(() => setVersion((v) => v + 1), []);
+  const recheck = useCallback(async () => {
+    if (!coach) return;
+    try {
+      setChecklist(await coach.checklistInfo());
+    } catch {
+      // The panel's view stays as it was.
+    }
+  }, [coach]);
   const on = coach !== undefined && settings.coach.enabled;
 
   useEffect(() => {
@@ -44,7 +50,7 @@ export function useCoachOffer(
     return () => {
       current = false;
     };
-  }, [coach, on, reloadKey, version]);
+  }, [coach, on, reloadKey]);
 
   useEffect(() => {
     if (!on) return;
