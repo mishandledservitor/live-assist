@@ -113,7 +113,8 @@ describe('checkChecklistFile', () => {
     try {
       const result = await checkChecklistFile('slow.json', file(SLOW), { spawn: onThread(log), timers: realTimers });
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.errors.join(' ')).toContain('backtracks');
+      if (!result.ok)
+        expect(result.errors).toContain('backtracks: the pattern is too slow on a long line. Make it simpler.');
     } finally {
       clearInterval(ticker);
     }
@@ -144,7 +145,35 @@ describe('checkChecklistFile', () => {
     fire?.();
     const result = await pending;
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.join(' ')).toContain('never-ends');
+    if (!result.ok)
+      expect(result.errors).toContain('never-ends: the pattern is too slow on a long line. Make it simpler.');
+    expect(log.terminated).toBe(1);
+  });
+
+  it('a worker that never says anything is stopped and the file refused with what to do next (F6)', async () => {
+    const log = { terminated: 0 };
+    let fire = null as (() => void) | null;
+    const timers = {
+      setTimeout: (fn: () => void) => ((fire = fn), 1),
+      clearTimeout: () => undefined,
+    };
+    const spawn = (): CheckWorker => {
+      const worker: CheckWorker = {
+        onmessage: null,
+        onerror: null,
+        postMessage: () => undefined,
+        terminate: () => void (log.terminated += 1),
+      };
+      return worker;
+    };
+    const pending = checkChecklistFile('mute.json', file(RAW_CHECKLIST), { spawn, timers });
+    await Promise.resolve();
+    fire?.();
+    const result = await pending;
+    expect(result).toEqual({
+      ok: false,
+      errors: ['The file took too long to check. Try again, or simplify its patterns.'],
+    });
     expect(log.terminated).toBe(1);
   });
 
@@ -237,6 +266,6 @@ describe('importChecklistFile', () => {
       check,
       send: () => Promise.reject(new Error('port closed')),
     });
-    expect(failed.ok).toBe(false);
+    expect(failed).toEqual({ ok: false, errors: ["The checklist couldn't be saved. Try again."] });
   });
 });

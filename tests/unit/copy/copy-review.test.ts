@@ -93,7 +93,7 @@ describe('Coach copy review (K51, A16; contracts/coach-ui.md)', () => {
   const a16 = fixture.entries.find((e) => e.id === 'A16');
   // Strings the sources build from a number or from parts, so no single literal holds them: checked on the rendered panel
   // by the K51 cases of `keep-strings.test.tsx`.
-  const composed = new Set(['{n} of 360', '{name} · {n} points · imported {date}']);
+  const composed = new Set(['{n} of 360 checks', '{name} · {n} points · imported {date}']);
   const strings = contractStrings(ROOT).filter((s) => !composed.has(s.text));
 
   it('reads the contract: its tables hold the strings S1 to A5', () => {

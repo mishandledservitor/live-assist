@@ -52,9 +52,9 @@ export function importLimits(fileName: string, text: string): ImportCheck {
   const errors: string[] = [];
   if (isRecord(value)) {
     if (Array.isArray(value.items) && value.items.length > MAX_ITEMS)
-      errors.push(`items: more than ${MAX_ITEMS} points.`);
+      errors.push(`items: use at most ${MAX_ITEMS} points.`);
     if (Array.isArray(value.neverSay) && value.neverSay.length > MAX_NEVER_SAY)
-      errors.push(`neverSay: more than ${MAX_NEVER_SAY} never-say entries.`);
+      errors.push(`neverSay: use at most ${MAX_NEVER_SAY} never-say entries.`);
     if (Array.isArray(value.neverSay))
       value.neverSay.forEach((raw: unknown, i) => {
         if (isRecord(raw) && typeof raw.pattern === 'string' && raw.pattern.length > MAX_PATTERN_CHARS)
@@ -102,7 +102,7 @@ export function stressCheck(checklist: Checklist, hooks: StressHooks = {}): stri
       const started = now();
       patternMatches(pattern, input);
       if (now() - started > STRESS_LIMIT_MS) {
-        errors.push(`${entry}: the pattern takes longer than ${STRESS_LIMIT_MS} ms on a long line.`);
+        errors.push(`${entry}: the pattern is too slow on a long line. Make it simpler.`);
         return;
       }
     }

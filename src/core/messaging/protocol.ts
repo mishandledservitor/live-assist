@@ -443,7 +443,7 @@ export const parseEndResult = guarded<EndResult>((m) => {
 
 /** The panel's check of a `coach/import-checklist` reply; anything malformed reads as a refusal. */
 export function parseCoachImportReply(raw: unknown): CoachImportReply {
-  const failed: CoachImportReply = { ok: false, errors: ['The checklist could not be saved.'] };
+  const failed: CoachImportReply = { ok: false, errors: ["The checklist couldn't be saved. Try again."] };
   if (!isRec(raw) || containsSecretField(raw)) return failed;
   if (raw.ok === true)
     return isStr(raw.name) && isCount(raw.items) && isNum(raw.importedAt)

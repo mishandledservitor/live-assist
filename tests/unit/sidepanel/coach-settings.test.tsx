@@ -248,10 +248,10 @@ describe('Settings → Coach: importing a checklist (FR-005, FR-006)', () => {
 
   it('a file the service worker refuses shows its problems the same way', async () => {
     const { coachApi } = await renderSettings({ coach: true });
-    coachApi.importChecklist.mockResolvedValue({ ok: false, errors: ['The checklist could not be saved.'] });
+    coachApi.importChecklist.mockResolvedValue({ ok: false, errors: ["The checklist couldn't be saved. Try again."] });
     await choose(jsonFile('x.json'));
     expect(await within(group()).findByText("This file can't be used as a checklist:")).toBeTruthy();
-    expect(within(group()).getByText('The checklist could not be saved.')).toBeTruthy();
+    expect(within(group()).getByText("The checklist couldn't be saved. Try again.")).toBeTruthy();
     expect(within(group()).getByText('Add a checklist to use Coach.')).toBeTruthy();
   });
 

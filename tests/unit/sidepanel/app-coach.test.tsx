@@ -77,7 +77,7 @@ describe('App: the coach strip (FR-028)', () => {
     act(() => r.snapshot(null));
     expect(screen.queryByRole('region', { name: 'Coach' })).toBeNull();
     act(() => r.emit({ type: 'live/coach', meetingId: 'm1', view: coachViewFixture({ answered: 7 }) }));
-    expect(within(screen.getByRole('region', { name: 'Coach' })).getByText('7 of 360')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Coach' })).getByText('7 of 360 checks')).toBeTruthy();
   });
 
   it('unticking in the strip sends coach/set for the running meeting over the live port', async () => {
@@ -249,7 +249,7 @@ describe('App: Start with a coach record', () => {
     // The meeting is now running, but the live port has no coach view yet (the first beat is about 15 seconds away).
     const status = reduceStatus(initialStatus(), { type: 'capture', state: 'starting' });
     act(() => emit({ type: 'live/snapshot', meeting, segments: lines('m-new'), partials: [], status }));
-    await within(await screen.findByRole('region', { name: 'Coach' })).findByText('0 of 360');
+    await within(await screen.findByRole('region', { name: 'Coach' })).findByText('0 of 360 checks');
     expect(api.view).toHaveBeenCalledTimes(1);
     for (const call of [api.set, api.ruling, api.doubt, api.dismissSlip, api.retry])
       expect(call).not.toHaveBeenCalled();

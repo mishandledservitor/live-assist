@@ -101,7 +101,11 @@ function pauseOf(record: Pick<CoachRecord, 'run'>): CoachView['paused'] {
         ? 'unreachable'
         : 'unreadable'
       : kind === 'rate-limited'
-        ? 'rate-limited'
+        ? // Five unreadable answers are P6b whatever request came last, rate-limited included: P1b's text does not name
+          // rate limiting (owner's ruling, 2026-11-27).
+          record.run.unreadable >= UNREADABLE_WAIT
+          ? 'unreadable'
+          : 'rate-limited'
         : kind === 'billing'
           ? 'billing'
           : kind === 'model-unavailable'

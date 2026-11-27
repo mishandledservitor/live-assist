@@ -340,6 +340,13 @@ describe('the status, rung by rung (data-model.md "Who owns what")', () => {
     expect(ten.paused).toEqual({ reason, retry: true });
   });
 
+  it("a rate-limited ending with five or more unreadable answers is P6b like every other five-unreadable case (the contract's P1b text does not name rate limiting)", () => {
+    const five = view(record({ run: run({ notReadable: 10, unreadable: 5, lastKind: 'rate-limited' }) }));
+    expect(five.paused).toEqual({ reason: 'unreadable', retry: true });
+    const fewer = view(record({ run: run({ notReadable: 10, unreadable: 4, lastKind: 'rate-limited' }) }));
+    expect(fewer.paused).toEqual({ reason: 'rate-limited', retry: true });
+  });
+
   it('ten requests in any mix, the last unreadable, with fewer than five unreadable, is the unreachable pause (P1b), not the unreadable one (P6b)', () => {
     const mixed = view(record({ run: run({ notReadable: 10, unreadable: 3, lastKind: 'unreadable' }) }));
     expect(mixed.paused).toEqual({ reason: 'unreachable', retry: true });

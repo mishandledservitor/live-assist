@@ -36,7 +36,7 @@ The key field is the existing `KeyBlock` for the chat provider and the retention
 |---|---|
 | S11 | `While Coach is on for a meeting, the transcript and that meeting's notes are also sent to {provider} during the call.` |
 
-The validator's error texts (S12, the set in `src/core/coach/checklist.ts` plus the four of version 2 and the four import limits) are listed one per line under S8. A file that cannot be read or checked at all shows `The file could not be checked.` in the same place (owner's ruling, 2026-11-27: the text is reused for an unreadable file). The import worker has two more texts of its own, found by the copy review (K51): `The file took too long to check.` when the check does not finish, and `The checklist could not be saved.` when the stored copy cannot be written.
+The validator's error texts (S12, the set in `src/core/coach/checklist.ts` plus the four of version 2 and the four import limits) are listed one per line under S8. A file that cannot be read or checked at all shows `The file could not be checked.` in the same place (owner's ruling, 2026-11-27: the text is reused for an unreadable file). The import worker has two more texts of its own, found by the copy review (K51): `The file took too long to check. Try again, or simplify its patterns.` when the check does not finish, and `The checklist couldn't be saved. Try again.` when the stored copy cannot be written.
 
 ## Before Start
 
@@ -77,13 +77,13 @@ One more dot, label `Coach`, only for a running meeting with a coach record.
 
 A `section` labelled `Coach`, `aria-live="off"`. Max height 40% of the panel, scrolling inside itself; labels wrap; no sideways scroll at 320 px.
 
-Row 1: tick box `Coach` (T1), the count `{n} of 360` (T2), and a help mark whose text is T3.
+Row 1: tick box `Coach` (T1), the count `{n} of 360 checks` (T2), and a help mark whose text is T3.
 
 | Id | String | When |
 |---|---|---|
 | T1 | `Coach` | tick box; unticking turns Coach off for the meeting |
-| T2 | `{n} of 360` | requests so far |
-| T3 | `About half a minute behind the call.` | help text |
+| T2 | `{n} of 360 checks` | requests so far |
+| T3 | `Coach is about half a minute behind the call.` | help text |
 | T4 | group names and point labels | from the checklist, never from the extension |
 | T5 | `done at {mm:ss}`, `done before Start`, `not done yet`, `next`, `overdue`, `still to do`, `not done`, `not checked` | each point's state, visible as a mark and given in words to assistive technology; `{mm:ss}` is a link to the line |
 | T6 | `Don't say: {label}. Correct: {correct}.` or `Don't say: {label}.` followed by `{mm:ss}` | the slip warning, `role="alert"`; the only alert in Coach |
@@ -107,7 +107,7 @@ Pauses (one line, in the strip and in the status line's problems list):
 | P4 | `Coach paused: check billing for your {provider} account.` with `Try again` | billing |
 | P5 | `Coach paused: {provider} can't use this model right now.` with `Try again` | model-unavailable |
 | P6 | `Coach paused: the last answers couldn't be read. Trying again.` | two unreadable answers in a row |
-| P6b | `Coach paused: the answers couldn't be read.` with button `Try again` | five unreadable answers with no readable one between them, whatever request came last: five unreadable answers followed by a network failure are P6b, not P1b (P1b needs ten requests in a row) |
+| P6b | `Coach paused: the answers couldn't be read.` with button `Try again` | five unreadable answers with no readable one between them, whatever request came last: five unreadable answers followed by a network failure or by a rate limit are P6b, not P1b or P2 (P1b needs ten requests in a row; its text does not name rate limiting, owner's ruling 2026-11-27) |
 | P7 | `Lines after {mm:ss} are checked when you press Stop.` | at the limit; not an alert, no problem tone |
 | P8 | `No longer checking: {label}.` | a never-say entry switched off for the meeting (FR-059) |
 | P9 | `No longer listening for the transcript question.` | a consent pattern switched off for the meeting (FR-059); Coach goes on |

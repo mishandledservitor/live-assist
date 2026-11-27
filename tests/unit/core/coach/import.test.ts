@@ -9,7 +9,6 @@ import {
   importLimits,
   stressCheck,
   STRESS_INPUTS,
-  STRESS_LIMIT_MS,
 } from '@/core/coach/import';
 import { parseChecklistShape } from '@/core/coach/checklist';
 import { parsed, RAW_CHECKLIST, RAW_CHECKLIST_V2 } from './support';
@@ -70,7 +69,7 @@ describe('importLimits', () => {
     raw.consent = undefined;
     const result = importLimits('many.json', text(raw));
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.join(' ')).toMatch(/100 (points|items)/);
+    if (!result.ok) expect(result.errors).toContain('items: use at most 100 points.');
   });
 
   it('accepts exactly 100 items', () => {
@@ -94,7 +93,7 @@ describe('importLimits', () => {
     }));
     const result = importLimits('never.json', text(raw));
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.join(' ')).toMatch(/100 never-say/);
+    if (!result.ok) expect(result.errors).toContain('neverSay: use at most 100 never-say entries.');
   });
 
   it('refuses a pattern over 200 characters, naming its entry; 200 is allowed', () => {
@@ -169,7 +168,7 @@ describe('stressCheck', () => {
     const errors = stressCheck(parsed(), { now });
     expect(errors.length).toBeGreaterThan(0);
     expect(errors.join(' ')).toContain('refund-window');
-    expect(errors.join(' ')).toContain(String(STRESS_LIMIT_MS));
+    expect(errors).toContain('refund-window: the pattern is too slow on a long line. Make it simpler.');
   });
 
   it('refuses a pattern that matches an approved line, as parseChecklist does', () => {

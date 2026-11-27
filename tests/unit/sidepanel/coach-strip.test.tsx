@@ -43,14 +43,14 @@ describe('CoachStrip: the first row (T1 to T3)', () => {
   it('has the Coach tick box ticked while Coach is on, the count and the help text', () => {
     strip(coachViewFixture({ answered: 12, limit: 360 }));
     expect(within(region()).getByRole<HTMLInputElement>('checkbox', { name: 'Coach' }).checked).toBe(true);
-    expect(within(region()).getByText('12 of 360')).toBeTruthy();
-    const help = within(region()).getByRole('button', { name: 'About half a minute behind the call.' });
-    expect(help.getAttribute('title')).toBe('About half a minute behind the call.');
+    expect(within(region()).getByText('12 of 360 checks')).toBeTruthy();
+    const help = within(region()).getByRole('button', { name: 'Coach is about half a minute behind the call.' });
+    expect(help.getAttribute('title')).toBe('Coach is about half a minute behind the call.');
   });
 
   it('counts against the limit the view gives', () => {
     strip(coachViewFixture({ answered: 360, limit: 360, status: 'at-limit' }));
-    expect(within(region()).getByText('360 of 360')).toBeTruthy();
+    expect(within(region()).getByText('360 of 360 checks')).toBeTruthy();
   });
 
   it('unticking turns Coach off for the meeting; ticking again turns it on', () => {
@@ -704,7 +704,7 @@ describe('CoachStrip: focus after a button that goes away is pressed', () => {
     pressThenUpdate(coachViewFixture({ status: 'hold' }), 'They declined', coachViewFixture({ status: 'declined' }));
     // The tick box is disabled once they declined: the help mark is what is left in the first row.
     expect(document.activeElement).toBe(
-      within(region()).getByRole('button', { name: 'About half a minute behind the call.' }),
+      within(region()).getByRole('button', { name: 'Coach is about half a minute behind the call.' }),
     );
   });
 

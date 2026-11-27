@@ -64,11 +64,11 @@ export function checkChecklistFile(
       if (data.type === 'done') return finish(data.result);
       const entry = data.entry;
       arm(ENTRY_LIMIT_MS + MESSAGE_SLACK_MS, () =>
-        refuse(`${entry}: the pattern takes longer than ${ENTRY_LIMIT_MS} ms on a long line.`),
+        refuse(`${entry}: the pattern is too slow on a long line. Make it simpler.`),
       );
     };
     worker.onerror = () => finish(refuse('The file could not be checked.'));
-    arm(CHECK_LIMIT_MS, () => refuse('The file took too long to check.'));
+    arm(CHECK_LIMIT_MS, () => refuse('The file took too long to check. Try again, or simplify its patterns.'));
     try {
       worker.postMessage({ type: 'check', fileName, text });
     } catch {
@@ -94,6 +94,6 @@ export async function importChecklistFile(fileName: string, text: string, deps: 
   try {
     return parseCoachImportReply(await deps.send({ type: 'coach/import-checklist', fileName, text }));
   } catch {
-    return { ok: false, errors: ['The checklist could not be saved.'] };
+    return { ok: false, errors: ["The checklist couldn't be saved. Try again."] };
   }
 }

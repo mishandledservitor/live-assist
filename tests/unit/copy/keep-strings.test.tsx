@@ -1250,8 +1250,8 @@ describe('Keep strings: edit a line’s text (K50, 020)', () => {
 });
 
 // 023 T028 (FR-053, K51): Coach's strings as the panel shows them, word for word as in contracts/coach-ui.md, in the state
-// that shows each. The strings F1 to F6 of the copy review fail it and are open: they are held here as they stand, so a
-// ruling changes the contract, the source and this file together.
+// that shows each. The strings F1 to F6 of the copy review were reworded on the owner's ruling (T028), so the
+// contract, the source and this file say the new words together.
 describe('Keep strings: Coach (023, K51)', () => {
   const textOf = (node: HTMLElement) => node.textContent?.replace(/\s+/g, ' ').trim() ?? '';
   const noop = () => undefined;
@@ -1388,11 +1388,11 @@ describe('Keep strings: Coach (023, K51)', () => {
     );
   });
 
-  it('the strip, row 1: T1, T2 (F1), T3 (F2)', () => {
+  it('the strip, row 1: T1, T2', () => {
     strip(coachViewFixture({ answered: 12 }));
     expect(screen.getByRole('checkbox', { name: 'Coach' })).toBeTruthy();
-    expect(stripText()).toContain('12 of 360');
-    expect(screen.getByRole('button', { name: 'About half a minute behind the call.' })).toBeTruthy();
+    expect(stripText()).toContain('12 of 360 checks');
+    expect(screen.getByRole('button', { name: 'Coach is about half a minute behind the call.' })).toBeTruthy();
   });
 
   it('the strip: the points’ states, T5', () => {
@@ -1575,7 +1575,7 @@ describe('Keep strings: Coach (023, K51)', () => {
       'list.json',
       JSON.stringify({ version: 1, name: 'x', items: Array.from({ length: MAX_ITEMS + 1 }, () => ({})) }),
     );
-    expect(many.ok ? [] : many.errors).toContain(`items: more than ${MAX_ITEMS} points.`);
+    expect(many.ok ? [] : many.errors).toContain(`items: use at most ${MAX_ITEMS} points.`);
   });
 
   it('the sources of K51 hold no user-facing string outside it', () => {
@@ -1615,7 +1615,7 @@ describe('Keep strings: Coach (023, K51)', () => {
         "Coach paused: the last answers couldn't be read. Trying again.",
       ],
       'src/entrypoints/sidepanel/components/CoachStrip.tsx': [
-        'About half a minute behind the call.',
+        'Coach is about half a minute behind the call.',
         'overdue',
         'still to do',
         'not done',
@@ -1635,6 +1635,7 @@ describe('Keep strings: Coach (023, K51)', () => {
         ' was checked: ',
         'Coach',
         'of',
+        'checks',
         'Checking the last lines.',
         "Don't say: ",
         '. Correct: ',

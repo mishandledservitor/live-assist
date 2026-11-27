@@ -150,7 +150,7 @@ export function createCoachCommands(deps: CoachCommandsDeps): CoachCommands {
         return await handle(command);
       } catch {
         return command.type === 'coach/import-checklist'
-          ? { ok: false, errors: ['The checklist could not be saved.'] }
+          ? { ok: false, errors: ["The checklist couldn't be saved. Try again."] }
           : command.type === 'coach/remove-checklist'
             ? { ok: true }
             : null;

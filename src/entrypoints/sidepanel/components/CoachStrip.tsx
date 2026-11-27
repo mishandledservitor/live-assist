@@ -29,7 +29,7 @@ export interface CoachStripProps {
 }
 
 /** T3. */
-const HELP = 'About half a minute behind the call.';
+const HELP = 'Coach is about half a minute behind the call.';
 
 const MARKS: Record<ViewItem['state'], string> = {
   open: '○',
@@ -158,7 +158,7 @@ export function CoachStrip({
               <input type="checkbox" checked={on} disabled={declined} onChange={() => !declined && onSet(!on)} /> Coach
             </label>
             <span className="coach-count">
-              {view.answered} of {view.limit}
+              {view.answered} of {view.limit} checks
             </span>
           </>
         )}
