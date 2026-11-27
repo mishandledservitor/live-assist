@@ -6,11 +6,11 @@
 Coach record
 Meeting — 26-11-2026 at 14h05
 Checklist: Kite club sales call
-The host confirmed before Start, at 14:05, that they asked and the other party agreed.
+Coach started at 14:05.
 Checked by OpenAI (gpt-6.1-sol), 38 requests, to the end of the call.
 
 Opening
-  [done before Start] Transcript notice
+  [done 00:42] Transcript notice
   [done 01:12] Yes to the plan
 
 Price
@@ -32,12 +32,12 @@ After the call
 
 Rules:
 
-- Times are the line's start on the meeting clock, `mm:ss` (or `h:mm:ss`), as the transcript shows them. The point ticked by the confirmation shows `done before Start`; the confirmation's clock time is on the fourth line.
+- Times are the line's start on the meeting clock, `mm:ss` (or `h:mm:ss`), as the transcript shows them. Every done point shows its line's time, the transcript-notice point included (decision 134); the clock time Coach started is on the fourth line.
 - A group heading is the checklist's group name; points without a group come first under no heading.
 - Sections with nothing in them are left out, except that every point of the checklist is always listed.
 - The doubts are the model's words; the section heading says so. No other line of the file is written by a model. No line of the transcript is copied into the file.
 - The `Checked by` line names the provider and model of the latest request. If the chat provider changed during the meeting (decision 130: Coach follows it), the file names the latest only; it does not list earlier ones.
-- The fourth line reports the user's confirmation as theirs; the file never states as a fact that the other party agreed.
+- The fourth line is exactly `Coach started at hh:mm.` (the clock time of `confirmedAt`, the moment Start went ahead). It says nothing about asking or agreeing: the file never states or implies that anyone confirmed or agreed (decision 134).
 - When the call was not checked to its end, the fifth line ends `nothing after 59:10 was checked: Coach was waiting for your answer.` (or another reason of contracts/coach-ui.md A3: `off`, `no-key`, `held`, `declined`, `failed`, `interrupted`) in place of `to the end of the call`, and every point still open reads `[not checked]`. `[not done]` appears only in a file whose fifth line says the call was checked to its end.
 - A never-say entry switched off during the call is listed under `Never-say slips` as `Not checked after 12:30: Refund window.`
 - No key, no notes text and no request or answer text is in the file.

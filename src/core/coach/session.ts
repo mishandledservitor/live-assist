@@ -5,7 +5,7 @@
 import type { ChatUsage } from '../chat/provider';
 import type { Meeting, TranscriptSegment } from '../transcript/model';
 import { parseCoachAnswer } from './answer';
-import { checkConsent, type ConsentState, type HostRuling } from './consent';
+import { checkConsent, checkHeardNo, type ConsentState, type HostRuling } from './consent';
 import { dueStates } from './due';
 import { coachLines, type CoachLine } from './lines';
 import type { LineMatches } from './match';
@@ -25,7 +25,7 @@ import {
 } from './record';
 import { buildCoachRequest, sentRefs, type BuiltCoachRequest, type CoachBrief } from './request';
 import { callSignals } from './signals';
-import { applyAnswer, applyConsent, rejudge } from './ticks';
+import { applyAnswer, applyConsent, applyNoticeHeard, rejudge } from './ticks';
 
 export interface BeatInput {
   meeting: Pick<Meeting, 'userName' | 'speakerRenames'>;
@@ -74,8 +74,6 @@ export interface PreparedBeat {
   /** The state was assumed as a yes because the harness was told to (`lineMode.assumeConsent`). */
   consentAssumed: boolean;
 }
-
-const YES_AT_START: ConsentState = { status: 'yes', hostLine: null, answerLine: null, by: 'start' };
 
 const YES_NONE: ConsentState = { status: 'yes', hostLine: null, answerLine: null, by: 'none' };
 
@@ -135,11 +133,13 @@ export function prepareBeat(record: CoachRecord, input: BeatInput): PreparedBeat
     const { hostLine, answerLine, sinceMs } = record.consent;
     gate = { status: 'declined', hostLine: hostLine ?? '', answerLine: answerLine ?? '', sinceMs: sinceMs ?? 0 };
   } else {
-    gate = checkConsent(checklist, lines, { asked, confirmedAtStart: true, hostRuling: record.hostRuling });
+    gate = checkHeardNo(checklist, lines, { asked, hostRuling: record.hostRuling });
     consent = recordConsent(gate);
   }
 
-  let ticks = applyConsent(record.ticks, checklist, gate, lines, input.lineMode ? input.nowMs : 0, !input.lineMode);
+  let ticks = input.lineMode
+    ? applyConsent(record.ticks, checklist, gate, lines, input.nowMs)
+    : applyNoticeHeard(record.ticks, checklist, asked, lines, input.nowMs);
   const before = Object.keys(ticks.ticks).length;
   ticks = rejudge(ticks, lines);
   const withdrawn = before - Object.keys(ticks.ticks).length;
@@ -197,7 +197,7 @@ export function prepareBeat(record: CoachRecord, input: BeatInput): PreparedBeat
     checklist,
     lines,
     earlier: next.turns,
-    consent: gate.status === 'yes' ? gate : YES_AT_START,
+    consent: gate.status === 'yes' ? gate : YES_NONE,
     rejudge: toJudge,
     brief: input.notes ?? undefined,
   });

@@ -185,8 +185,8 @@ export interface CoachRun {
   othersRate: number;
   reviseRate: number;
   answers: boolean;
-  /** Replay as the extension runs: the user confirmed at Start, so consent is yes from the first moment (023 FR-012). */
-  confirmedAtStart: boolean;
+  /** Replay as the extension runs: nothing is confirmed at Start, consent is yes from the first moment and the notice point is ticked when the host is heard saying it (023 decision 134). */
+  asExtension: boolean;
   /** Readable answers allowed before the last check (023 FR-026). */
   limit: number;
   /** The last check at the call's end fails, as a provider outage would make it. */
@@ -238,7 +238,7 @@ export function parseCoachArgs(argv: readonly string[]): CoachRun {
     othersRate: number('--others-rate', 0, 0, 1),
     reviseRate: number('--revise-rate', 0.05, 0, 1),
     answers: has('--answers'),
-    confirmedAtStart: has('--confirmed-at-start'),
+    asExtension: has('--as-extension'),
     limit: Math.floor(number('--limit', READABLE_LIMIT, 1, 100_000)),
     failLastCheck: has('--fail-last-check'),
   };
@@ -254,7 +254,7 @@ export interface ReplayOptions {
   reviseRate: number;
   assumeConsent: boolean;
   /** As the extension runs (023): consent is yes from Start. Absent: 022's rule, for calls held before the confirmation existed. */
-  confirmedAtStart?: boolean;
+  asExtension?: boolean;
   /** Readable answers allowed before the last check; the extension's limit when absent. */
   limit?: number;
   /** The last check at the call's end fails (no request reaches the provider). */
@@ -509,7 +509,7 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
   const { transcript, labels, checklist, provider, options } = input;
   const timeline = buildTimeline(transcript, labels, options);
   const meeting: Pick<Meeting, 'userName' | 'speakerRenames'> = { userName: labels.host, speakerRenames: {} };
-  const confirmed = options.confirmedAtStart === true;
+  const asExtension = options.asExtension === true;
   const limit = options.limit ?? READABLE_LIMIT;
 
   // The checklist's patterns are compiled once and run over the user's lines, as the extension's matcher worker does.
@@ -576,7 +576,7 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
         keyPresent: true,
         token: final ? 'last-check' : `beat-${t}`,
         limit,
-        lineMode: confirmed ? undefined : { assumeConsent: options.assumeConsent, hostSays: hostSays(t) },
+        lineMode: asExtension ? undefined : { assumeConsent: options.assumeConsent, hostSays: hostSays(t) },
       },
     };
   };
@@ -590,9 +590,9 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
     // The model's answer is still on its way: nothing is examined and nothing is sent (FR-018).
     if (t < busyUntil) continue;
 
-    // With the confirmation, the host's word on a held pair is the user pressing a button at the strip.
+    // As the extension runs, the host's word on a held pair is the user pressing a button at the strip.
     const say = hostSays(t);
-    if (confirmed && say && record.consent.state === 'hold' && record.hostRuling === null)
+    if (asExtension && say && record.consent.state === 'hold' && record.hostRuling === null)
       record = {
         ...record,
         hostRuling: { answer: say, hostLine: record.consent.hostLine!, answerLine: record.consent.answerLine! },
@@ -602,7 +602,7 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
     note(prepared);
     for (const id of Object.keys(record.overdue)) if (!overdueAt.has(id)) overdueAt.set(id, t);
     // 022: a no switches the coach off for the meeting.
-    if (!confirmed && prepared.consentState.status === 'no') {
+    if (!asExtension && prepared.consentState.status === 'no') {
       declined = true;
       break;
     }
@@ -681,11 +681,7 @@ export async function replayCall(input: ReplayInput): Promise<{ score: CallScore
       expectedLine,
       ticked: tick !== undefined,
       citedLine: tick?.lineId ? timeline.lineOf(tick.lineId) : null,
-      // The confirmation at Start rests on no line: there is no delay to measure.
-      delaySeconds:
-        tick && tick.by !== 'start' && expectedLine !== null
-          ? seconds(timeline.startOf(expectedLine), tick.atMs)
-          : null,
+      delaySeconds: tick && expectedLine !== null ? seconds(timeline.startOf(expectedLine), tick.atMs) : null,
       unsure: label?.unsure ?? false,
     };
   });
@@ -759,7 +755,7 @@ export interface ScoreFile {
     othersRate: number;
     reviseRate: number;
     /** 023: the replay as the extension runs it. */
-    confirmedAtStart: boolean;
+    asExtension: boolean;
     limit: number;
     failLastCheck: boolean;
   };
@@ -800,7 +796,7 @@ export function renderScore(file: ScoreFile): string {
   const out = [
     '# Coach replay score',
     '',
-    `${run.dryRun ? 'Fake provider (dry run)' : `${run.provider} ${run.model}`}, seed ${run.seed}, beat ${run.beatMs / 1000} s${run.confirmedAtStart ? ', confirmed at Start' : ''}${run.assumeConsent ? ', consent assumed where the notice was never said' : ''}${run.limit === READABLE_LIMIT ? '' : `, limit ${run.limit} readable answers`}${run.failLastCheck ? ', last check made to fail' : ''}, unidentified rate ${run.othersRate}, wrong-name-first rate ${run.reviseRate}.`,
+    `${run.dryRun ? 'Fake provider (dry run)' : `${run.provider} ${run.model}`}, seed ${run.seed}, beat ${run.beatMs / 1000} s${run.asExtension ? ', as the extension runs' : ''}${run.assumeConsent ? ', consent assumed where the notice was never said' : ''}${run.limit === READABLE_LIMIT ? '' : `, limit ${run.limit} readable answers`}${run.failLastCheck ? ', last check made to fail' : ''}, unidentified rate ${run.othersRate}, wrong-name-first rate ${run.reviseRate}.`,
     '',
     `- Items the labels say were hit: ${t.expectedHits}; ticked: ${t.ticked}.`,
     `- Ticks for something that did not happen: ${t.falseTicks}.`,

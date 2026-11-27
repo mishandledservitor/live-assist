@@ -4,6 +4,12 @@ What changes in live-assist from one release to the next, for people who use it.
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-11-27
+
+### Changed
+
+- **Coach no longer claims anyone agreed.** The downloaded coach record now begins with "Coach started at" and the time, and says nothing about you having asked or the other person having agreed; nobody is asked to confirm that when you press Start, so it could not know. The transcript-notice point on the strip is no longer ticked the moment Coach starts or marked "done before Start": it ticks, with its time, only when Coach hears you say it on the call, like every other point. Coach still starts at once, and it still pauses and asks you if the other person is heard saying no after you ask again.
+
 ## [1.4.0] - 2026-11-27
 
 ### Added

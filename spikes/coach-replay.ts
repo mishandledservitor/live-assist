@@ -1,14 +1,14 @@
 // pnpm eval:coach --input <folder> --output <folder> --checklist <file> [--provider anthropic|openai] [--model <id>]
 // Without --provider/--model: openai and gpt-6.1-sol, the coach's own default (src/core/coach/defaults.ts); Ask keeps gpt-6-luna.
 //                 [--dry-run] [--speed <n>] [--seed <n>] [--assume-consent] [--others-rate <r>] [--revise-rate <r>] [--answers]
-//                 [--confirmed-at-start] [--limit <n>] [--fail-last-check]   (023: the replay as the extension runs it)
+//                 [--as-extension] [--limit <n>] [--fail-last-check]   (023: the replay as the extension runs it)
 // pnpm eval:coach --fixtures --output <folder> [--dry-run] …
 //
 // 022 (contracts/replay-harness.md): replays finished transcripts as live produces them (lines arrive unidentified,
 // settle after a delay, some revised or split), drives the coach core on a 15-second beat, and writes a score file.
 // 023: the beat's decisions are the extension's own (src/core/coach/session.ts), so the replay reports each must-hit
 // point's due point (`mustHit`), how far the call was checked, and makes the last check at the call's end.
-//   --confirmed-at-start  consent is yes from the first moment, as after the confirmation at Start; without it, 022's
+//   --as-extension  consent is yes from the first moment, as the extension runs it; without it, 022's
 //                         rule: the notice sentence and a yes (older calls). --assume-consent works as before.
 //   --limit <n>           readable answers allowed before the last check (the extension's limit is 360).
 //   --fail-last-check     the last check fails, so what it would have ticked is reported as not checked.
@@ -77,7 +77,7 @@ async function main(): Promise<void> {
     othersRate: run.othersRate,
     reviseRate: run.reviseRate,
     assumeConsent: run.assumeConsent,
-    confirmedAtStart: run.confirmedAtStart,
+    asExtension: run.asExtension,
     limit: run.limit,
     failLastCheck: run.failLastCheck,
     beatMs: BEAT_MS,
@@ -137,7 +137,7 @@ async function main(): Promise<void> {
       dryRun: run.dryRun,
       seed: run.seed,
       assumeConsent: run.assumeConsent,
-      confirmedAtStart: run.confirmedAtStart,
+      asExtension: run.asExtension,
       limit: run.limit,
       failLastCheck: run.failLastCheck,
       beatMs: BEAT_MS,

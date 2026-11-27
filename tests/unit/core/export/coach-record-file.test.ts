@@ -68,7 +68,7 @@ const LINES = [
 const lines = coachLines(MEETING, LINES, 1e9);
 const END = at(11, 44);
 
-const tick = (item: string, lineId: string | null, by: 'model' | 'start' = 'model') => ({
+const tick = (item: string, lineId: string | null, by: 'model' | 'consent' = 'model') => ({
   item,
   lineId,
   answerLineId: null,
@@ -91,7 +91,7 @@ function base(over: Partial<CoachRecord> = {}): CoachRecord {
     ticks: {
       ...rec.ticks,
       ticks: {
-        notice: tick('notice', null, 'start'),
+        notice: tick('notice', 'm1:mixed:1', 'consent'),
         plan: tick('plan', 'm1:mixed:2'),
         price: tick('price', 'm1:mixed:6'),
       },
@@ -133,11 +133,11 @@ function closed(
 const EXAMPLE = `Coach record
 Meeting — 26-11-2026 at 14h05
 Checklist: Kite club sales call
-The host confirmed before Start, at 14:05, that they asked and the other party agreed.
+Coach started at 14:05.
 Checked by OpenAI (gpt-6.1-sol), 38 requests, to the end of the call.
 
 Opening
-  [done before Start] Transcript notice
+  [done 00:30] Transcript notice
   [done 01:12] Yes to the plan
 
 Price
@@ -189,12 +189,10 @@ describe('coachRecordFile', () => {
     expect(text).toContain('\n\n  [not done] Colour\n\nOpening\n');
   });
 
-  it('the fourth line reports the confirmation as the host’s, and never states that the other party agreed as a fact', () => {
+  it('the fourth line says only when Coach started, and nothing about asking or agreeing', () => {
     const text = coachRecordFile(meeting, closed());
-    expect(text.split('\n')[3]).toBe(
-      'The host confirmed before Start, at 14:05, that they asked and the other party agreed.',
-    );
-    expect(text).not.toMatch(/the other party agreed\.\n\n/);
+    expect(text.split('\n')[3]).toBe('Coach started at 14:05.');
+    expect(text).not.toMatch(/confirmed|agreed|asked/i);
   });
 
   it('the talk share names lines with a known speaker, and shows the questions observation when bunched', () => {

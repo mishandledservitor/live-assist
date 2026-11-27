@@ -225,6 +225,9 @@ describe('Start with Coach', () => {
       switch: 'on',
       checklist: { name: 'Invented club call' },
     });
+    // Nobody confirmed anything at Start (decision 134): no point is ticked, and consent is not waiting on a spoken yes.
+    expect(record!.ticks.ticks).toEqual({});
+    expect(record!.consent.state).toBe('yes');
   });
 
   it('writes the record for the chat provider with Coach’s model for it: Anthropic’s key and the Anthropic Coach model', async () => {

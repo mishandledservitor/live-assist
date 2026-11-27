@@ -9,17 +9,16 @@ import type { CoachLine, SpeakerRole } from './lines';
 
 export interface Tick {
   item: string;
-  /** The line the tick rests on. For the consent item: the host's question. Null for the confirmation at Start. */
+  /** The line the tick rests on. For the consent item: the host's line that says the notice. */
   lineId: string | null;
-  /** The consent item only: the other party's answer (null when the host stated it). */
+  /** The consent item only, in the replay harness: the other party's answer. Null when the host stated it, and always in the extension. */
   answerLineId: string | null;
   /** The line's speaker and text when it was ticked: what re-judging compares against. */
   role: SpeakerRole;
   text: string;
   /** Meeting-clock time of the tick. */
   atMs: number;
-  /** `start`: the user's confirmation before Start (023 FR-012); it rests on no line and is never withdrawn. */
-  by: 'model' | 'consent' | 'start';
+  by: 'model' | 'consent';
 }
 
 export interface JudgedSlip {
@@ -157,9 +156,8 @@ export function setDoubt(state: TickState, key: string, dealtWith: boolean): Tic
 }
 
 /**
- * The consent item follows the local check and nothing else: ticked on a yes, not ticked otherwise (FR-005). With the
- * confirmation at Start (023 FR-012) it is ticked by the confirmation, at `nowMs` the first time, and by nothing else;
- * a hold or a decline later does not take it away, since the user did confirm.
+ * The replay harness's rule for calls held before Coach ran from Start (022 FR-005): the consent item follows the local
+ * check and nothing else, ticked on a yes tied to the host's line and the other party's answer, not ticked otherwise.
  */
 export function applyConsent(
   state: TickState,
@@ -167,17 +165,11 @@ export function applyConsent(
   consent: ConsentState,
   lines: readonly CoachLine[],
   nowMs: number,
-  confirmedAtStart = consent.status === 'yes' && consent.by === 'start',
 ): TickState {
   const item = checklist.consent?.item;
   if (item === undefined) return state;
   const ticks = { ...state.ticks };
   const before = ticks[item];
-  if (confirmedAtStart) {
-    if (before?.by === 'start') return state;
-    ticks[item] = { item, lineId: null, answerLineId: null, role: 'host', text: '', atMs: nowMs, by: 'start' };
-    return { ...state, ticks };
-  }
   delete ticks[item];
   if (consent.status === 'yes' && consent.hostLine !== null) {
     const same = before?.lineId === consent.hostLine && before.answerLineId === consent.answerLine;
@@ -194,6 +186,50 @@ export function applyConsent(
         };
   }
   return { ...state, ticks };
+}
+
+/**
+ * Coach in the extension (023 decision 134): the transcript-notice point is ticked when the host is heard saying it, on
+ * the host's own line that holds the consent sentence (`asked`, what the matcher found), and by nothing else: not by
+ * Start, not by the other party's answer. The tick rests on that line and is judged again every beat, so it comes off when
+ * the line's speaker or text changes or the line is gone, and stays while the line stands, even if the pattern is later
+ * switched off for overrunning, a hold or a decline. The model is never asked about this point.
+ */
+export function applyNoticeHeard(
+  state: TickState,
+  checklist: Pick<Checklist, 'consent'>,
+  asked: readonly string[],
+  lines: readonly CoachLine[],
+  nowMs: number,
+): TickState {
+  const item = checklist.consent?.item;
+  if (item === undefined) return state;
+  const standing = state.ticks[item];
+  const byId = new Map(lines.map((line) => [line.id, line]));
+  const stands = (tick: Tick | undefined) => {
+    const line = tick?.lineId == null ? undefined : byId.get(tick.lineId);
+    return line !== undefined && line.role === 'host' && line.text === tick?.text;
+  };
+  if (standing && stands(standing)) return state;
+  const wanted = new Set(asked);
+  const heard = lines.find((line) => line.role === 'host' && wanted.has(line.id));
+  const { [item]: _gone, ...rest } = state.ticks;
+  if (!heard) return standing ? { ...state, ticks: rest } : state;
+  return {
+    ...state,
+    ticks: {
+      ...rest,
+      [item]: {
+        item,
+        lineId: heard.id,
+        answerLineId: null,
+        role: 'host',
+        text: heard.text,
+        atMs: nowMs,
+        by: 'consent',
+      },
+    },
+  };
 }
 
 /**

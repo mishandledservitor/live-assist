@@ -31,7 +31,7 @@ export function coachRecordFile(meeting: Pick<Meeting, 'startedAt'>, record: Coa
       'Coach record',
       meetingBaseName(meeting.startedAt),
       `Checklist: ${record.checklist.name}`,
-      `The host confirmed before Start, at ${pad2(confirmed.getHours())}:${pad2(confirmed.getMinutes())}, that they asked and the other party agreed.`,
+      `Coach started at ${pad2(confirmed.getHours())}:${pad2(confirmed.getMinutes())}.`,
       `Checked by ${provider} (${record.model}), ${requests} requests, ${checked}`,
     ],
   ];
@@ -44,9 +44,7 @@ export function coachRecordFile(meeting: Pick<Meeting, 'startedAt'>, record: Coa
     const done = record.ticks.ticks[item.id];
     const finished = stateOf(item.id);
     const state = done
-      ? done.lineId === null
-        ? 'done before Start'
-        : `done ${formatOffset(finished?.atMs ?? done.atMs)}`
+      ? `done ${formatOffset(finished?.atMs ?? done.atMs)}`
       : finished?.state === 'not-done'
         ? 'not done'
         : 'not checked';

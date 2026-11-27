@@ -1,7 +1,7 @@
 // 022 T009 (FR-003 to FR-005, research R8): the consent check runs on the machine, with no model.
 import { describe, expect, it } from 'vitest';
 import { parseChecklist, type Checklist } from '@/core/coach/checklist';
-import { checkConsent, readAnswer } from '@/core/coach/consent';
+import { checkConsent, checkHeardNo, readAnswer } from '@/core/coach/consent';
 import { coachLines } from '@/core/coach/lines';
 import { HOST, LEAD as LEADNAME, MEETING, RAW_CHECKLIST, matchesOf, seg } from './support';
 
@@ -172,25 +172,25 @@ describe('checkConsent', () => {
   });
 });
 
-// 023 T006 (FR-012, FR-014, research R3): with the confirmation at Start the state is yes from the first moment, and
-// only the question asked again followed by a plain no holds the requests. `asked` is what the matcher found.
-describe('checkConsent with the confirmation at Start', () => {
+// 023 decision 134 (FR-014, research R3): as the extension runs, nobody confirms at Start and the state is yes from the
+// first moment, with no spoken yes asked for; only the notice sentence followed by a plain no holds the requests.
+// `asked` is what the matcher found.
+describe('checkHeardNo', () => {
   const NO = "I'd rather you didn't.";
   const stateOf = (
     segments: ReturnType<typeof seg>[],
-    ruling?: Parameters<typeof checkConsent>[2]['hostRuling'],
-    over: Partial<Parameters<typeof checkConsent>[2]> = {},
+    ruling?: Parameters<typeof checkHeardNo>[2]['hostRuling'],
+    over: Partial<Parameters<typeof checkHeardNo>[2]> = {},
   ) => {
     const checklist = parsed();
     const lines = coachLines(MEETING, segments, 10_000_000);
-    return checkConsent(checklist, lines, {
+    return checkHeardNo(checklist, lines, {
       asked: matchesOf(checklist, lines).asked,
-      confirmedAtStart: true,
       hostRuling: ruling,
       ...over,
     });
   };
-  const START = { status: 'yes', hostLine: null, answerLine: null, by: 'start' };
+  const START = { status: 'yes', hostLine: null, answerLine: null, by: 'none' };
 
   it('is yes by start with no line at all, and with lines that never match', () => {
     expect(stateOf([])).toEqual(START);
@@ -284,10 +284,10 @@ describe('checkConsent with the confirmation at Start', () => {
     });
   });
 
-  it('a checklist with no consent entry stays yes with no start mark: there is no point to tick', () => {
+  it('a checklist with no consent entry stays yes: there is no point to tick', () => {
     const raw = structuredClone(RAW_CHECKLIST) as unknown as Record<string, unknown>;
     delete raw.consent;
-    expect(checkConsent(parsed(raw), [], { asked: [], confirmedAtStart: true })).toEqual({
+    expect(checkHeardNo(parsed(raw), [], { asked: [] })).toEqual({
       status: 'yes',
       hostLine: null,
       answerLine: null,
@@ -298,7 +298,7 @@ describe('checkConsent with the confirmation at Start', () => {
   it('only reads the matches it is given: a line that holds the sentence but is not in `asked` is never a question', () => {
     const checklist = parsed();
     const lines = coachLines(MEETING, [seg(1, 'host', ASK, 0), seg(2, 'lead', NO, 9000)], 10_000_000);
-    expect(checkConsent(checklist, lines, { asked: [], confirmedAtStart: true })).toEqual(START);
-    expect(checkConsent(checklist, lines, { asked: [], confirmedAtStart: false }).status).toBe('waiting');
+    expect(checkHeardNo(checklist, lines, { asked: [] })).toEqual(START);
+    expect(checkConsent(checklist, lines, { asked: [] }).status).toBe('waiting');
   });
 });

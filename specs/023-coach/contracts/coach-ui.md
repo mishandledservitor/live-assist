@@ -76,7 +76,7 @@ Row 1: tick box `Coach` (T1), the count `{n} of 360 checks` (T2), and a help mar
 | T2 | `{n} of 360 checks` | requests so far |
 | T3 | `Coach is about half a minute behind the call.` | help text |
 | T4 | group names and point labels | from the checklist, never from the extension |
-| T5 | `done at {mm:ss}`, `done before Start`, `not done yet`, `next`, `overdue`, `still to do`, `not done`, `not checked` | each point's state, visible as a mark and given in words to assistive technology; `{mm:ss}` is a link to the line |
+| T5 | `done at {mm:ss}`, `not done yet`, `next`, `overdue`, `still to do`, `not done`, `not checked` | each point's state, visible as a mark and given in words to assistive technology; `{mm:ss}` is a link to the line |
 | T6 | `Don't say: {label}. Correct: {correct}.` or `Don't say: {label}.` followed by `{mm:ss}` | the slip warning, `role="alert"`; the only alert in Coach |
 | T7 | `Dismiss` | on T6 |
 | T8 | `1 slip` \| `{n} slips` | from the first slip on, whether or not it has been dismissed; `1 slip` for one, `{n} slips` for two or more; nothing at zero |

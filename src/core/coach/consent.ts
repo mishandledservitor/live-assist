@@ -9,8 +9,11 @@ export type ConsentState =
   /** The host has not asked yet. */
   | { status: 'waiting' }
   | { status: 'asked'; hostLine: string }
-  /** `by`: the other party's own line, the host stating the answer, or a checklist with no consent entry. */
-  | { status: 'yes'; hostLine: string | null; answerLine: string | null; by: 'line' | 'host' | 'none' | 'start' }
+  /**
+   * `by`: the other party's own line, the host stating the answer, or nobody (`none`): a checklist with no consent entry,
+   * or Coach running from Start, where no spoken yes is asked for (023 decision 134).
+   */
+  | { status: 'yes'; hostLine: string | null; answerLine: string | null; by: 'line' | 'host' | 'none' }
   | { status: 'no'; hostLine: string; answerLine: string | null; by: 'line' | 'host' }
   | { status: 'unclear'; hostLine: string; answerLine: string }
   /** 023: the question was asked again and a named other party answered with a plain no. Nothing is sent until the user rules. */
@@ -54,19 +57,12 @@ export interface ConsentInputs {
    * pattern is run only in a worker that can be stopped (023 R11).
    */
   asked: readonly string[];
-  /**
-   * The user confirmed at Start that they asked and the other party agreed (023 FR-012). The state is then yes from the
-   * first moment, and only the question asked again followed by a plain no changes it. Absent: 022's rule, where the
-   * question is asked once and everything waits for the answer.
-   */
-  confirmedAtStart?: boolean | undefined;
-  /** Without the confirmation, the user's word on an unclear answer. With it, the ruling for one pair. */
+  /** For `checkConsent`, the user's word on an unclear answer. For `checkHeardNo`, the ruling for one pair. */
   hostRuling?: HostRuling | PairRuling | null | undefined;
 }
 
 const NONE: ConsentState = { status: 'yes', hostLine: null, answerLine: null, by: 'none' };
-const START: ConsentState = { status: 'yes', hostLine: null, answerLine: null, by: 'start' };
-
+/** 022's rule, used by the replay harness for calls held before Coach ran from Start: the question is asked once and everything waits for the answer. */
 export function checkConsent(
   checklist: Pick<Checklist, 'consent'>,
   lines: readonly CoachLine[],
@@ -74,7 +70,6 @@ export function checkConsent(
 ): ConsentState {
   if (!checklist.consent) return NONE;
   const asked = new Set(inputs.asked);
-  if (inputs.confirmedAtStart) return fromStart(lines, asked, inputs.hostRuling);
   const hostSays = typeof inputs.hostRuling === 'object' ? inputs.hostRuling?.answer : inputs.hostRuling;
   let state: ConsentState = { status: 'waiting' };
   for (const line of lines) {
@@ -97,16 +92,19 @@ export function checkConsent(
 }
 
 /**
- * Research R3. A line of the user that holds the consent sentence, and then the next line of a named other party, which
- * reads as a plain no: Coach holds, until the user rules on that pair. A yes, an unclear line or nothing changes nothing.
- * `declined` is final.
+ * Coach as the extension runs it (023 decision 134): nobody confirms anything at Start, so the state is yes from the first
+ * moment and nothing waits for a spoken yes. Only the safeguard of decision 126 acts (research R3): a line of the user
+ * that holds the consent sentence, and then the next line of a named other party, which reads as a plain no. Coach holds
+ * until the user rules on that pair. A yes, an unclear line or nothing changes nothing. `declined` is final.
  */
-function fromStart(
+export function checkHeardNo(
+  checklist: Pick<Checklist, 'consent'>,
   lines: readonly CoachLine[],
-  asked: ReadonlySet<string>,
-  ruling: ConsentInputs['hostRuling'],
+  inputs: Pick<ConsentInputs, 'asked' | 'hostRuling'>,
 ): ConsentState {
-  const rule = typeof ruling === 'object' ? ruling : null;
+  if (!checklist.consent) return NONE;
+  const asked = new Set(inputs.asked);
+  const rule = typeof inputs.hostRuling === 'object' ? inputs.hostRuling : null;
   let question: string | null = null;
   let held: ConsentState | null = null;
   for (const line of lines) {
@@ -123,5 +121,5 @@ function fromStart(
       held = { status: 'hold', ...pair };
     }
   }
-  return held ?? START;
+  return held ?? NONE;
 }

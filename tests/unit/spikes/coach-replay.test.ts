@@ -524,7 +524,7 @@ describe('the score file', () => {
         beatMs: 15_000,
         othersRate: 0,
         reviseRate: 0,
-        confirmedAtStart: false,
+        asExtension: false,
         limit: 360,
         failLastCheck: false,
       },
@@ -624,20 +624,16 @@ describe('replayCall on the shared step: a 90-minute call (call 07)', () => {
 });
 
 describe('replayCall on the shared step: a false match of the consent sentence (call 08)', () => {
-  const CONFIRMED = { confirmedAtStart: true };
+  const CONFIRMED = { asExtension: true };
 
-  it('keeps its ticks and makes its requests from the first beat when run with the confirmation', async () => {
+  it('keeps its ticks and makes its requests from the first beat when run as the extension runs', async () => {
     const { score, requests } = await replay('call-08-false-match', CONFIRMED);
     expect(score.consent).toBe('yes');
     expect(requests[0]!.atMs).toBeLessThan(30_000);
     expect(score.items.filter((i) => i.expected === 'hit').every((i) => i.ticked)).toBe(true);
     expect(score.falseTicks).toEqual([]);
-    // The notice is ticked by the confirmation and by nothing else: no line, no delay to measure.
-    expect(score.items.find((i) => i.item === 'notice')).toMatchObject({
-      ticked: true,
-      citedLine: null,
-      delaySeconds: null,
-    });
+    // Nothing was confirmed at Start: the notice is ticked on the host's own line that holds the notice patterns, and on no other.
+    expect(score.items.find((i) => i.item === 'notice')).toMatchObject({ ticked: true, citedLine: 10 });
   });
 
   it('without it, 022’s rule: the false match asks a question nobody answered, and nothing goes until the host states it', async () => {
@@ -671,7 +667,7 @@ describe('replayCall on the shared step: a false match of the consent sentence (
     const no = transcript.map((l) => (l.n === 11 ? { ...l, text: 'No, I would rather you did not.' } : l));
     const replayWith = async (replayNotes: CallLabels['replay']) => {
       const given: CallLabels = { ...labels, replay: replayNotes };
-      const options = { ...OPTIONS, confirmedAtStart: true };
+      const options = { ...OPTIONS, asExtension: true };
       const timeline = buildTimeline(no, given, options);
       const provider = createFakeCoachProvider({
         checklist: checklist(),
@@ -720,7 +716,7 @@ describe('the five 022 calls on the shared step', () => {
   });
 
   it('with the confirmation, the declined call is not special: the notice stands and the requests are made', async () => {
-    const { score } = await replay('call-04-declined', { confirmedAtStart: true });
+    const { score } = await replay('call-04-declined', { asExtension: true });
     expect(score.requests).toBeGreaterThan(0);
   });
 });
@@ -774,7 +770,7 @@ describe('the score file, with due points', () => {
         beatMs: 15_000,
         othersRate: 0,
         reviseRate: 0,
-        confirmedAtStart: true,
+        asExtension: true,
         limit: 40,
         failLastCheck: true,
       },
@@ -787,7 +783,7 @@ describe('the score file, with due points', () => {
     expect(json).toContain('"notChecked"');
     expect(json).not.toContain('mustHitOverdue');
     const page = renderScore(file);
-    expect(page).toContain('confirmed at Start');
+    expect(page).toContain('as the extension runs');
     expect(page).toContain('limit 40 readable answers');
     expect(page).toContain('last check made to fail');
     expect(page).toContain('| Call | Item | Due by (minutes) | Overdue at (s) | Done by |');
@@ -801,13 +797,13 @@ describe('command line, 023', () => {
   const base = ['--fixtures', '--output', '/b'];
 
   it('defaults to the 022 rule, the extension’s limit and a last check that is made', () => {
-    expect(parseCoachArgs(base)).toMatchObject({ confirmedAtStart: false, limit: 360, failLastCheck: false });
+    expect(parseCoachArgs(base)).toMatchObject({ asExtension: false, limit: 360, failLastCheck: false });
   });
 
-  it('reads --confirmed-at-start, --limit and --fail-last-check, and --assume-consent still works beside them', () => {
+  it('reads --as-extension, --limit and --fail-last-check, and --assume-consent still works beside them', () => {
     expect(
-      parseCoachArgs([...base, '--confirmed-at-start', '--limit', '40', '--fail-last-check', '--assume-consent']),
-    ).toMatchObject({ confirmedAtStart: true, limit: 40, failLastCheck: true, assumeConsent: true });
+      parseCoachArgs([...base, '--as-extension', '--limit', '40', '--fail-last-check', '--assume-consent']),
+    ).toMatchObject({ asExtension: true, limit: 40, failLastCheck: true, assumeConsent: true });
   });
 
   it.each([['0'], ['-3'], ['x'], ['100001']])('refuses --limit %s', (n) => {
@@ -834,7 +830,7 @@ describe('command line, 023', () => {
       speed: 0,
       seed: 3,
       assumeConsent: true,
-      confirmedAtStart: false,
+      asExtension: false,
     });
     const { score } = await replay('call-01-host-says-yes', { assumeConsent: true });
     expect(score.items.some((i) => !i.unsure)).toBe(true);

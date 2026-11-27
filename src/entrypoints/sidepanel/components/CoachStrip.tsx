@@ -65,7 +65,7 @@ function State({ item, onJump }: { item: ViewItem; onJump: (lineId: string) => v
         </a>
       );
     }
-    return <span className="coach-state">done before Start</span>;
+    return null;
   }
   if (item.state === 'open') return <span className="sr-only coach-state">not done yet</span>;
   return <span className="coach-state">{SHOWN[item.state]}</span>;

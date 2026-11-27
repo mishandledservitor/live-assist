@@ -63,7 +63,7 @@ const record = (over: Partial<CoachRecord> = {}): CoachRecord => ({
 const view = (rec: CoachRecord, over: Partial<ViewInput> = {}): CoachView =>
   coachView(rec, { nowMs: 60_000, meeting: MEETING, segments: CALL, namesWorking: true, ...over });
 const items = (v: CoachView) => v.groups.flatMap((g) => g.items);
-const tick = (item: string, lineId: string | null, by: 'model' | 'start' = 'model', atMs = 50_000) => ({
+const tick = (item: string, lineId: string | null, by: 'model' | 'consent' = 'model', atMs = 50_000) => ({
   item,
   lineId,
   answerLineId: null,
@@ -89,21 +89,23 @@ describe('groups and points', () => {
     ]);
   });
 
-  it('shows a point done with the start of its line, and the one ticked by the confirmation with no line', () => {
-    const v = view(withTicks(record(), [tick('notice', null, 'start', 0), tick('kite-size', 'm1:mixed:2')]));
+  it('shows a point done with the start of its line, the notice point too (ticked from the host’s line, not from Start)', () => {
+    const v = view(withTicks(record(), [tick('notice', 'm1:mixed:1', 'consent', 0), tick('kite-size', 'm1:mixed:2')]));
     expect(items(v).find((i) => i.id === 'kite-size')).toMatchObject({
       state: 'done',
       lineId: 'm1:mixed:2',
       atMs: 5000,
     });
-    expect(items(v).find((i) => i.id === 'notice')).toMatchObject({ state: 'done', lineId: null, atMs: null });
+    expect(items(v).find((i) => i.id === 'notice')).toMatchObject({ state: 'done', lineId: 'm1:mixed:1', atMs: 0 });
   });
 
   it('marks exactly one open point as next: the first in the file’s order, not the first drawn', () => {
-    const v = view(withTicks(record(), [tick('notice', null, 'start', 0)]));
+    const v = view(withTicks(record(), [tick('notice', 'm1:mixed:1', 'consent', 0)]));
     const marked = items(v).filter((i) => i.next);
     expect(marked.map((i) => i.id)).toEqual(['kite-size']);
-    const later = view(withTicks(record(), [tick('notice', null, 'start', 0), tick('kite-size', 'm1:mixed:2')]));
+    const later = view(
+      withTicks(record(), [tick('notice', 'm1:mixed:1', 'consent', 0), tick('kite-size', 'm1:mixed:2')]),
+    );
     expect(
       items(later)
         .filter((i) => i.next)

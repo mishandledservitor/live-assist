@@ -38,7 +38,7 @@ Import limits, checked by the importer on top of the format's rules (FR-005): fi
 | `run` | `{ notReadable: number; unreadable: number; lastKind: ChatErrorKind or 'unreadable' or 'timeout' or null; nextTryAtMs: number or null; lastOutcomeAt: number }` | owner: the beat (FR-046, FR-048). An abandoned request never touches it |
 | `retryAskedAt` | number or null | owner: the commands (`coach/retry`); the next beat clears the run when this is later than `run.lastOutcomeAt` |
 | `hostRuling` | `{ answer: 'agreed' or 'declined'; hostLine; answerLine }` or null | owner: the commands (`coach/ruling`); read by the beat for the pair of lines it names (FR-014) |
-| `ticks` | `TickState` (022) with `doubts` added | a tick by the confirmation has `lineId: null`, `by: 'start'` |
+| `ticks` | `TickState` (022) with `doubts` added | every tick has a line; the transcript-notice point's tick has `by: 'consent'`, the host's line and `answerLineId: null` (decision 134; the value `'start'` and a tick with `lineId: null` no longer exist) |
 | `patternSlips` | `{ entry, lineId, atMs }[]` | |
 | `dismissedSlip` | `{ entry, lineId }` or null | the warning last dismissed |
 | `doubts` | `{ key, text, lineId, lineText, atMs, dealtWith: boolean }[]` | inside `ticks`. `key` is the line id and the words (the commands name a doubt by it); `lineText` is the line as it was when logged, so a changed line withdraws the doubt; it is never shown or written to the record file |

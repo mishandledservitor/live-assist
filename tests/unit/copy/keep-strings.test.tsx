@@ -1400,28 +1400,6 @@ describe('Keep strings: Coach (023, K51)', () => {
       'next',
     ])
       expect(text).toContain(word);
-    cleanup();
-    strip(
-      coachViewFixture({
-        groups: [
-          {
-            name: null,
-            items: [
-              {
-                id: 'a',
-                label: 'Transcript notice',
-                state: 'done',
-                next: false,
-                atMs: null,
-                lineId: null,
-                overdueMinute: null,
-              },
-            ],
-          },
-        ],
-      }),
-    );
-    expect(stripText()).toContain('done before Start');
   });
 
   it('the strip: T6 to T8, the slip warning and its count', () => {
@@ -1545,9 +1523,7 @@ describe('Keep strings: Coach (023, K51)', () => {
     const lines = file.split('\n');
     expect(lines[0]).toBe('Coach record');
     expect(lines[2]).toBe('Checklist: Invented club call');
-    expect(lines[3]).toMatch(
-      /^The host confirmed before Start, at \d\d:\d\d, that they asked and the other party agreed\.$/,
-    );
+    expect(lines[3]).toMatch(/^Coach started at \d\d:\d\d\.$/);
     expect(lines[4]).toBe('Checked by OpenAI (gpt-6.1-sol), 0 requests, to the end of the call.');
   });
 
@@ -1612,7 +1588,6 @@ describe('Keep strings: Coach (023, K51)', () => {
         'not done',
         'not checked',
         'done at',
-        'done before Start',
         'not done yet',
         'next',
         'Coach was off',

@@ -26,7 +26,7 @@ export interface ViewItem {
   state: ItemState;
   /** Exactly one open point is the next one while Coach is on (FR-030): the first, in the file's order. */
   next: boolean;
-  /** The start of the cited line; null for a point that is not done and for the one ticked by the confirmation. */
+  /** The start of the cited line; null for a point that is not done. */
   atMs: number | null;
   lineId: string | null;
   /** The due minute at which it went overdue, kept even when it was done later. */

@@ -94,12 +94,32 @@ describe('prepareBeat: when a request is made', () => {
     expect(request.token).toBe('t1');
   });
 
-  it('ticks the consent item by the confirmation alone, on no line, and asks the model nothing about it', () => {
+  // 023 decision 134: nothing is confirmed at Start; the notice point is ticked when the host is heard saying it.
+  it('ticks the notice point on the host line that says it, and asks the model nothing about it', () => {
     const { record: next, request } = begin(record());
-    expect(next.ticks.ticks.notice).toMatchObject({ lineId: null, by: 'start' });
+    expect(next.ticks.ticks.notice).toMatchObject({ lineId: 'm1:mixed:1', answerLineId: null, by: 'consent' });
     const first = request.built.request.turns[0]!;
     if (first.role !== 'user') throw new Error('user turn');
     expect(first.context).not.toContain('- notice');
+  });
+
+  it('sends its first request after Start with no confirmation and no spoken consent, and leaves the notice point open', () => {
+    const quiet = [seg(1, 'host', 'Hello, thanks for joining.', 0, 3000), seg(2, 'lead', 'Hi there.', 4000, 5000)];
+    const { record: next, request } = begin(record(), { segments: quiet });
+    expect(request.built.request.turns).toHaveLength(1);
+    expect(next.ticks.ticks.notice).toBeUndefined();
+    expect(next.consent.state).toBe('yes');
+  });
+
+  it('does not tick the notice point before the host says it, and ticks it at the beat that finds the line', () => {
+    const early = [seg(1, 'host', 'Hello, thanks for joining.', 0, 3000)];
+    const first = prepareBeat(record(), input({ segments: early, nowMs: 10_000 }));
+    expect(first.record.ticks.ticks.notice).toBeUndefined();
+    const later = prepareBeat(
+      first.record,
+      input({ segments: [...early, seg(2, 'host', ASK, 4000, 8000)], nowMs: 20_000 }),
+    );
+    expect(later.record.ticks.ticks.notice).toMatchObject({ lineId: 'm1:mixed:2', by: 'consent', atMs: 20_000 });
   });
 
   it('makes no request without the confirmation', () => {
@@ -129,7 +149,7 @@ describe('prepareBeat: when a request is made', () => {
     const prepared = prepareBeat(rec, input());
     expect(prepared.refusal).toBe('limit');
     expect(prepared.record.patternSlips).toHaveLength(1);
-    expect(prepared.record.ticks.ticks.notice?.by).toBe('start');
+    expect(prepared.record.ticks.ticks.notice?.by).toBe('consent');
     expect(READABLE_LIMIT).toBe(360);
   });
 
@@ -240,7 +260,8 @@ describe('consent in the beat', () => {
       answerLine: 'm1:mixed:7',
     });
     expect(prepared.refusal).toBe('held');
-    expect(prepared.record.ticks.ticks.notice?.by).toBe('start');
+    // The host did say it: the heard no holds Coach but does not take the point away.
+    expect(prepared.record.ticks.ticks.notice?.by).toBe('consent');
   });
 
   it('goes back to yes when the user agreed, and the same pair is not held again', () => {
@@ -786,8 +807,8 @@ describe('closeRecord', () => {
     expect(closed.final!.items.find((i) => i.id === 'notice')).toEqual({
       id: 'notice',
       state: 'done',
-      lineId: null,
-      atMs: null,
+      lineId: 'm1:mixed:1',
+      atMs: 0,
       overdueMinute: null,
     });
   });

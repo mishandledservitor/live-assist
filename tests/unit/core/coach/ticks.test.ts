@@ -7,6 +7,7 @@ import { coachLines, lineRef } from '@/core/coach/lines';
 import {
   applyAnswer,
   applyConsent,
+  applyNoticeHeard,
   EMPTY_TICKS,
   mustHitOverdue,
   rejudge,
@@ -324,56 +325,74 @@ describe('doubts', () => {
   });
 });
 
-// 023 T006 (FR-012, research R3): the confirmation at Start ticks the consent item, and nothing else does.
-describe('the start tick', () => {
+// 023 decision 134 (FR-012): nothing is confirmed at Start, so the notice point is ticked when the host is heard saying
+// it, on the host's own line, and by nothing else.
+describe('the notice tick', () => {
   const lines = linesOf([seg(1, 'host', ASK, 0), seg(2, 'lead', 'No.', 9000)]);
-  const start = { status: 'yes', hostLine: null, answerLine: null, by: 'start' } as const;
+  const asked = matchesOf(checklist, lines).asked;
 
-  it('ticks the consent item by the confirmation, with no line, at the time it is given', () => {
-    const state = applyConsent(EMPTY_TICKS, checklist, start, [], 0);
+  it('is not ticked at Start, with no line yet, whatever the setting: there is nothing to tick from', () => {
+    expect(applyNoticeHeard(EMPTY_TICKS, checklist, [], [], 0)).toBe(EMPTY_TICKS);
+    const hello = linesOf([seg(1, 'host', 'Hello.', 0), seg(2, 'lead', 'Hi.', 3000)]);
+    expect(applyNoticeHeard(EMPTY_TICKS, checklist, matchesOf(checklist, hello).asked, hello, 5000)).toBe(EMPTY_TICKS);
+  });
+
+  it('is ticked on the host line that says it, at the time it was found, with no answer line', () => {
+    const state = applyNoticeHeard(EMPTY_TICKS, checklist, asked, lines, 12_000);
     expect(state.ticks.notice).toEqual({
       item: 'notice',
-      lineId: null,
+      lineId: 'm1:mixed:1',
       answerLineId: null,
       role: 'host',
-      text: '',
-      atMs: 0,
-      by: 'start',
+      text: ASK,
+      atMs: 12_000,
+      by: 'consent',
     });
   });
 
-  it('keeps the same tick, and its time, at every later beat', () => {
-    const first = applyConsent(EMPTY_TICKS, checklist, start, [], 0);
-    expect(applyConsent(first, checklist, start, lines, 60_000).ticks.notice).toBe(first.ticks.notice);
+  it('is ticked without any answer from the other party, and a no does not take it away', () => {
+    const alone = linesOf([seg(1, 'host', ASK, 0)]);
+    const first = applyNoticeHeard(EMPTY_TICKS, checklist, matchesOf(checklist, alone).asked, alone, 6000);
+    expect(first.ticks.notice?.by).toBe('consent');
+    expect(applyNoticeHeard(first, checklist, asked, lines, 20_000).ticks.notice).toBe(first.ticks.notice);
   });
 
-  it('keeps it through a hold and a decline: the user did confirm before Start', () => {
-    const first = applyConsent(EMPTY_TICKS, checklist, start, [], 0);
-    const hold = { status: 'hold', hostLine: 'm1:mixed:1', answerLine: 'm1:mixed:2', sinceMs: 9000 } as const;
-    const declined = { ...hold, status: 'declined' } as const;
-    expect(applyConsent(first, checklist, hold, lines, 20_000, true).ticks.notice).toBe(first.ticks.notice);
-    expect(applyConsent(first, checklist, declined, lines, 20_000, true).ticks.notice).toBe(first.ticks.notice);
-    expect(applyConsent(EMPTY_TICKS, checklist, hold, lines, 20_000, true).ticks.notice?.by).toBe('start');
+  it('keeps the same tick, and its time, at every later beat, even when the pattern is no longer listened for', () => {
+    const first = applyNoticeHeard(EMPTY_TICKS, checklist, asked, lines, 12_000);
+    expect(applyNoticeHeard(first, checklist, asked, lines, 60_000).ticks.notice).toBe(first.ticks.notice);
+    expect(applyNoticeHeard(first, checklist, [], lines, 60_000).ticks.notice).toBe(first.ticks.notice);
   });
 
-  it('is never withdrawn by re-judging, and never ticked or changed by an answer', () => {
-    const first = applyConsent(EMPTY_TICKS, checklist, start, [], 0);
+  it('only a host line counts: the same sentence from the other party is not the host saying it', () => {
+    const said = linesOf([seg(1, 'lead', ASK, 0)]);
+    expect(applyNoticeHeard(EMPTY_TICKS, checklist, [said[0]!.id], said, 5000)).toBe(EMPTY_TICKS);
+  });
+
+  it('comes off when its line is gone or no longer the host saying it', () => {
+    const first = applyNoticeHeard(EMPTY_TICKS, checklist, asked, lines, 12_000);
+    expect(applyNoticeHeard(first, checklist, [], [], 20_000).ticks.notice).toBeUndefined();
+    const changed = linesOf([seg(1, 'host', 'Hello.', 0)]);
+    expect(applyNoticeHeard(first, checklist, [], changed, 20_000).ticks.notice).toBeUndefined();
+  });
+
+  it('is never ticked or changed by an answer, and is not withdrawn by re-judging', () => {
+    const first = applyNoticeHeard(EMPTY_TICKS, checklist, asked, lines, 12_000);
     expect(rejudge(first, lines).ticks.notice).toBe(first.ticks.notice);
     expect(rejudge(first, lines).rejudge).toEqual([]);
-    const cited = apply(first, { done: [{ item: 'notice', ref: 'L1' }] }, CALL);
-    expect(cited.state.ticks.notice).toBe(first.ticks.notice);
+    const cited = apply(EMPTY_TICKS, { done: [{ item: 'notice', ref: 'L1' }] }, CALL);
+    expect(cited.state.ticks.notice).toBeUndefined();
     expect(cited.ignored).toBe(1);
   });
 
   it('a checklist with no consent entry ticks nothing', () => {
-    expect(applyConsent(EMPTY_TICKS, { consent: null }, start, [], 0)).toBe(EMPTY_TICKS);
+    expect(applyNoticeHeard(EMPTY_TICKS, { consent: null }, asked, lines, 0)).toBe(EMPTY_TICKS);
   });
 
-  it('without the confirmation the 022 rule stands: the line ticks it and a change takes it away', () => {
-    const asked = linesOf(CALL);
-    const ticked = applyConsent(EMPTY_TICKS, checklist, consentOf(asked), asked, 20_000);
+  it('the replay harness keeps 022 rule: the line and a yes tick it and a change takes it away', () => {
+    const call = linesOf(CALL);
+    const ticked = applyConsent(EMPTY_TICKS, checklist, consentOf(call), call, 20_000);
     expect(ticked.ticks.notice?.by).toBe('consent');
-    expect(applyConsent(ticked, checklist, { status: 'waiting' }, asked, 30_000).ticks.notice).toBeUndefined();
+    expect(applyConsent(ticked, checklist, { status: 'waiting' }, call, 30_000).ticks.notice).toBeUndefined();
   });
 });
 

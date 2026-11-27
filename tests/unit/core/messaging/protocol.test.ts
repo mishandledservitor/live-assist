@@ -459,12 +459,12 @@ function liveView(): CoachView {
         ticks: {
           notice: {
             item: 'notice',
-            lineId: null,
+            lineId: 'm1:mixed:1',
             answerLineId: null,
             role: 'host',
-            text: '',
+            text: 'I transcribe this call.',
             atMs: 1_000,
-            by: 'start',
+            by: 'consent',
           },
           size: {
             item: 'size',

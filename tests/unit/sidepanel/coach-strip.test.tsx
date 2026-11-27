@@ -78,7 +78,10 @@ describe('CoachStrip: the first row (T1 to T3)', () => {
 describe('CoachStrip: the points (T4, T5, FR-029, FR-030)', () => {
   const view = coachViewFixture({
     groups: [
-      { name: null, items: [item('consent', { label: 'Confirmed before Start', state: 'done' })] },
+      {
+        name: null,
+        items: [item('consent', { label: 'Transcript notice', state: 'done', atMs: 12_000, lineId: 'm1:mixed:1' })],
+      },
       {
         name: 'Opening',
         items: [
@@ -98,7 +101,7 @@ describe('CoachStrip: the points (T4, T5, FR-029, FR-030)', () => {
         .map((h) => h.textContent),
     ).toEqual(['Opening', 'Price']);
     expect(rows().map((r) => r.querySelector('.coach-label')?.textContent)).toEqual([
-      'Confirmed before Start',
+      'Transcript notice',
       'Greeting',
       'Their goal',
       'Price said',
@@ -116,11 +119,13 @@ describe('CoachStrip: the points (T4, T5, FR-029, FR-030)', () => {
     expect(onJump).toHaveBeenCalledExactlyOnceWith('m1:mixed:4');
   });
 
-  it('a point ticked by the confirmation says done before Start and has no link', () => {
-    strip(view);
-    const row = rowFor('Confirmed before Start') as HTMLElement;
-    expect(row.textContent).toContain('done before Start');
-    expect(within(row).queryByRole('link')).toBeNull();
+  it('the transcript-notice point is shown like every other: done at the time it was said, with a link, never as confirmed before Start', () => {
+    const { onJump } = strip(view);
+    const row = rowFor('Transcript notice') as HTMLElement;
+    expect(row.textContent).toContain('00:12');
+    expect(row.textContent).not.toMatch(/before Start|confirmed/i);
+    fireEvent.click(within(row).getByRole('link', { name: 'done at 00:12' }));
+    expect(onJump).toHaveBeenCalledExactlyOnceWith('m1:mixed:1');
   });
 
   it('an open point is "not done yet" to assistive technology; the next one is also marked next', () => {

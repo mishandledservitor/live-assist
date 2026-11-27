@@ -15,7 +15,7 @@ Every call here is invented for the tests: the kite club, the people and what th
 | `call-05-same-second` | Two lines start in the same second, twice. The answer to the transcript question is unclear and the host states it. |
 | `call-06-next-step-at-end` (023) | With `checklist-v2.json`: a dated next step agreed in the last minute (due by the end), the price said at 12:05 against a due point of 10, and descriptions that say what does not count. |
 | `call-07-ninety-minutes` (023) | 90 minutes, generated from a seed by `generate-long-call.ts` (`pnpm exec tsx tests/fixtures/coach/generate-long-call.ts`; the tests check the committed files against it). It shows that the counting works, not how often a real model asks. |
-| `call-08-false-match` (023) | The host never says the notice (it was confirmed at Start) and later says a sentence that holds the notice patterns, which the other party answers with a question. Run it with `--confirmed-at-start`. |
+| `call-08-false-match` (023) | The host never says the notice and later says a sentence that holds the notice patterns, which the other party answers with a question. Run with `--as-extension` the requests start at once and the notice point is ticked on that later line, the only line that holds the patterns. |
 
 - `checklist-v2.json`: the same invented club in the format of `specs/023-coach/contracts/checklist-format.md`: version 2, a closing minute, due points, and descriptions that say what does not count. A label file names it with `"checklist": "checklist-v2.json"`.
 
