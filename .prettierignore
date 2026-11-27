@@ -11,3 +11,4 @@ spikes/data/
 specs/
 *.md
 tests/fixtures/
+tests/unit/sidepanel/baselines/

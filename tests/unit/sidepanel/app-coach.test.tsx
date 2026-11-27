@@ -207,6 +207,9 @@ describe('App: no coach, no change (FR-028, with Coach off the panel renders as 
         render(<App api={ready()} meetings={meetings.api} {...(withCoach ? { coach: api } : {})} />);
         await screen.findByRole('button', { name: 'Download transcript' });
       }
+      // 023 T021: with a CoachApi Settings has its Coach group (one heading and one tick box, FR-001), the one thing Coach
+      // adds with its setting off; coach-off-as-before.test.tsx compares the rest against baselines taken before the feature.
+      document.querySelector('#settings-coach')?.closest('section')?.remove();
       // React's generated ids count up across renders: they name no content.
       return document.body.innerHTML.replace(/_r_[0-9a-z]+_/g, '_r_');
     };

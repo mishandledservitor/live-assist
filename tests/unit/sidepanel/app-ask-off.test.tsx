@@ -11,6 +11,7 @@ import { notesKey } from '@/entrypoints/sidepanel/notes-api';
 import { readChatMeeting } from '../../support/chat-meetings';
 import { storedMeeting, storedSegment } from '../../support/stored-meetings';
 import { chatTurnView, fakeChatApi } from './fake-chat-api';
+import { fakeCoachApi } from './fake-coach-api';
 import { fakeMeetingApi } from './fake-meeting-api';
 import { fakeNotesApi } from './fake-notes-api';
 import { fakeSettingsApi } from './fake-settings-api';
@@ -47,6 +48,8 @@ async function open(
     over?: Partial<Settings>;
     meetings?: ReturnType<typeof fakeMeetingApi>;
     keys?: { anthropic: string | null; openai: string | null };
+    /** 023: the panel's CoachApi, when the test is about Coach. */
+    coach?: ReturnType<typeof fakeCoachApi>['api'];
   } = {},
 ) {
   const s = settings(opts.over, opts.keys);
@@ -65,6 +68,7 @@ async function open(
       chat={chat.api}
       notes={notes.api}
       transcripts={fakeTranscriptsApi([]).api}
+      {...(opts.coach ? { coach: opts.coach } : {})}
     />,
   );
   await screen.findByRole('button', { name: 'Settings' });
@@ -239,5 +243,41 @@ describe('an answer arriving when Ask is turned off (017 FR-007)', () => {
     const again = await onMain().findByRole<HTMLTextAreaElement>('textbox', { name: 'Question' });
     expect(again.value).toBe('');
     expect(chat.api.ask).toHaveBeenCalledTimes(1);
+  });
+});
+
+// 023 T021 (decisions 128, 131; owner 2026-11-27, "(a) Two switches"): Coach has its own switch and works with Ask off.
+// With Ask off and Coach on, the chat provider choice, its key and what it keeps are reachable in Settings (once), and no
+// Ask element appears on the main view; nothing is asked of the chat.
+describe('Coach on with Ask off: Settings (023 T021)', () => {
+  const choice = () => settingsScreen().queryByRole('radiogroup', { name: 'Answers from' });
+
+  it('shows the provider choice, the key and what it keeps, once, and the Ask box stays unticked', async () => {
+    const { chat } = await open({
+      over: { askEnabled: false, coach: { enabled: true } },
+      coach: fakeCoachApi().api,
+      keys: { anthropic: 'wxyz', openai: 'abcd' },
+    });
+    await openSettings();
+    expect(choice()).toBeTruthy();
+    expect(settingsScreen().getAllByRole('region', { name: 'OpenAI key' })).toHaveLength(1);
+    expect(settingsScreen().getByText('What OpenAI keeps', { selector: 'summary' })).toBeTruthy();
+    expect(settingsScreen().queryByRole('combobox', { name: 'Model' })).toBeNull();
+    expect(settingsScreen().getByRole<HTMLInputElement>('checkbox', { name: ASK }).checked).toBe(false);
+    expectNoAsk();
+    expect(chat.api.ask).not.toHaveBeenCalled();
+    expect(chat.api.listTurns).not.toHaveBeenCalled();
+  });
+
+  it('ticking Coach in the open panel brings them and saves only the setting; unticking takes them away', async () => {
+    const { settings: s } = await open({ over: { askEnabled: false }, coach: fakeCoachApi().api });
+    await openSettings();
+    expect(choice()).toBeNull();
+    fireEvent.click(settingsScreen().getByRole('checkbox', { name: 'Follow a checklist during the call' }));
+    expect(s.api.saveSettings).toHaveBeenCalledWith({ coach: { enabled: true } });
+    await waitFor(() => expect(choice()).toBeTruthy());
+    fireEvent.click(settingsScreen().getByRole('checkbox', { name: 'Follow a checklist during the call' }));
+    await waitFor(() => expect(choice()).toBeNull());
+    expect(s.api.saveChatSettings).not.toHaveBeenCalled();
   });
 });

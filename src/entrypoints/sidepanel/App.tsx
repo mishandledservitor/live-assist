@@ -371,6 +371,7 @@ function Panel({
           loaded={loaded}
           onChange={onLoaded}
           account={accountState && <AccountDetails account={accountState} />}
+          coach={coach}
         />
       </SettingsScreen>
       {/* Mounted only while it shows, so every opening reads storage afresh (012 FR-009, research R1). */}
