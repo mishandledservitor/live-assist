@@ -18,7 +18,7 @@ Import limits, checked by the importer on top of the format's rules (FR-005): fi
 
 ## Settings (`src/core/settings/schema.ts`, `chrome.storage.local`)
 
-`Settings.coach: { enabled: boolean; provider: ChatProviderId }`, default `{ enabled: false, provider: 'openai' }`. Read field by field with defaults, as the other settings are. No key, no model.
+`Settings.coach: { enabled: boolean }`, default `{ enabled: false }`. Read field by field with defaults, as the other settings are: a stored `provider` from before decision 130 (2026-11-27) is read and dropped without error. No provider (Coach sends to the chat provider setting, `Settings.chat.provider`, read at every send), no key, no model.
 
 ## Imported checklist (`chrome.storage.local`, key `coachChecklist`)
 
@@ -30,7 +30,7 @@ Import limits, checked by the importer on top of the format's rules (FR-005): fi
 |---|---|---|
 | `meetingId` | string | key |
 | `checklist` | `Checklist` | as it was at Start |
-| `provider`, `model` | string | as at Start |
+| `provider`, `model` | string | the chat provider and Coach's model for it: set at Start and again by each beat that makes a request, to where that request went (the chat provider is read at every send, decision 130). A beat that sends nothing leaves them. A meeting that saw the chat provider change names the latest. Owner: the beat |
 | `confirmedAt` | number | epoch ms of the confirmation (FR-012) |
 | `phase` | `running`, `closing`, `ended` | owner: Stop. `closingAt` beside it |
 | `switch` | `on`, `off` | owner: the commands (`coach/set`). `switchedOffAtMs` beside it |
@@ -59,13 +59,13 @@ Written only by the service worker, only after the meeting has started successfu
 
 | Owner | Fields | Moves |
 |---|---|---|
-| The beat (`prepareBeat`, `completeBeat`) | `ticks` (not a doubt's `dealtWith`), `patternSlips`, `suggestion`, `overdue`, `counts`, `usage`, `run`, `consent`, `checkedUntilMs`, `patternsOff`, `consentOff`, `turns`, `inFlight` | consent `yes` → `hold` (a plain no after the question); `hold` → `yes` or `declined` (reading `hostRuling`); the run's start, growth and clearing |
+| The beat (`prepareBeat`, `completeBeat`) | `ticks` (not a doubt's `dealtWith`), `patternSlips`, `suggestion`, `overdue`, `counts`, `usage`, `run`, `consent`, `checkedUntilMs`, `patternsOff`, `consentOff`, `turns`, `inFlight`, `provider`, `model` | consent `yes` → `hold` (a plain no after the question); `hold` → `yes` or `declined` (reading `hostRuling`); the run's start, growth and clearing |
 | The commands | `switch`, `switchedOffAtMs`, `hostRuling`, `retryAskedAt`, a doubt's `dealtWith`, `dismissedSlip`, and the clearing (never the setting) of `inFlight` when Coach is switched off | on ⇄ off; nothing else |
 | Stop (`finish`, and the closing of a stale or interrupted record) | `phase`, `closingAt`, `unchecked`, `final`, the removal of `turns`, the clearing of `inFlight` | `running` → `closing` → `ended` |
 
 There is no stored status. What the user sees is worked out by `view.ts`, first match wins: `ended` (phase); `closing` (phase); `declined` (consent); `off` (switch); `hold` (consent); `waiting for you` (`run.notReadable >= 10` or `run.unreadable >= 5`, or `run.lastKind` is a refusal of the key, account, billing or model); `paused` (`run.notReadable >= 1` for a failure, `>= 2` for unreadable answers); `at the limit` (`counts.readable >= 360`); `on`.
 
-A request may be made only when all of this holds at the moment of sending (FR-062): `phase` is `running` (or this is the Stop flow's one last check), `switch` is `on`, `consent.state` is `yes`, Coach's setting is on, a key is present; and, for an ordinary request, `inFlight` is null, the limit is not reached, `run.nextTryAtMs` has passed and the run is not waiting for the user.
+A request may be made only when all of this holds at the moment of sending (FR-062): `phase` is `running` (or this is the Stop flow's one last check), `switch` is `on`, `consent.state` is `yes`, Coach's setting is on, a key is present for the chat provider as it is at that moment; and, for an ordinary request, `inFlight` is null, the limit is not reached, `run.nextTryAtMs` has passed and the run is not waiting for the user.
 
 ## Coach view (`src/core/coach/view.ts`, sent to panels)
 

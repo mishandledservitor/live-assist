@@ -58,13 +58,13 @@ Read 2026-11-26 from the branch `022-coach-proof`; nothing was run against a pro
 
 ## R9 Storage
 
-- **Decision**: IndexedDB version 5 adds `coachRecords`, key `meetingId`, written only by the service worker (as `chatTurns` and `meetingContexts` are), and only after `offscreen/begin` has answered that the meeting started: a start that fails leaves no record, and the first beat comes 15 seconds later, after the record exists. `MeetingRepo.deleteMeeting` adds the store to its one transaction. The imported checklist lives in `chrome.storage.local` under its own key `coachChecklist`, beside settings; `Settings` gains `coach: { enabled: boolean; provider: ChatProviderId }`.
+- **Decision**: IndexedDB version 5 adds `coachRecords`, key `meetingId`, written only by the service worker (as `chatTurns` and `meetingContexts` are), and only after `offscreen/begin` has answered that the meeting started: a start that fails leaves no record, and the first beat comes 15 seconds later, after the record exists. `MeetingRepo.deleteMeeting` adds the store to its one transaction. The imported checklist lives in `chrome.storage.local` under its own key `coachChecklist`, beside settings; `Settings` gains `coach: { enabled: boolean }` (it had a `provider` until decision 130, 2026-11-27: Coach uses the chat provider).
 - **Rationale**: the record is meeting history (constitution: IndexedDB, deleted with the meeting, real deletion); the checklist is configuration.
 - **While running** the record holds the coach's turns, which repeat transcript lines. They are needed to rebuild the append-only conversation after a service-worker restart and are removed at the last check.
 
 ## R10 The key
 
-- **Decision**: no new credential. `LocalChatKeySource.providerFor(coach.provider)` is used as Ask uses it; Coach's Settings group renders the existing `KeyBlock` for its provider. With Ask off, 017 hides `KeyBlock` under Questions; the Coach group shows it regardless.
+- **Decision**: no new credential. `LocalChatKeySource.providerFor(chatProvider)` is used as Ask uses it, with the chat provider (`Settings.chat.provider`) read at every send (decision 130; this read `coach.provider` until 2026-11-27); Coach's Settings group renders the existing `KeyBlock` for the chat provider. With Ask off, 017 hides `KeyBlock` under Questions; the Coach group shows it regardless.
 - **Finding**: the comment on `ChatRequest.system` ("GROUNDING_PROMPT, byte-identical on every request") is reworded to cover the coach's instruction (022 R4 left this for the runtime).
 
 ## R11 Where patterns run (red team, must-fix 1)

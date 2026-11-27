@@ -4,13 +4,13 @@
 
 **Created**: 2026-11-26
 
-**Status**: Draft (decisions 122-129); red-teamed twice, 2026-11-26 (the last two sections; two rounds is the limit). Three points are open for the owner ("Open, for the owner")
+**Status**: Draft (decisions 122-130); red-teamed twice, 2026-11-26 (the last two sections; two rounds is the limit). Two points are open for the owner ("Open, for the owner"); point 1 was answered on 2026-11-27 (decision 130)
 
 **Input**: Owner, 2026-11-26, relayed, after reading the two proof runs of 022: "Yes, build it with the two fixes". Before that, the same day, on the model: "Cool, switch to sol". This feature builds the product around the core that 022 proved: the switch, the screen, the stored record and the calls to the provider. It reuses `src/core/coach/` as proven and changes it only where this spec says so.
 
 ## The whole feature, briefly
 
-**Coach** follows a checklist during a Google Meet call. The user imports a checklist once in Settings (a small JSON file: the points a call must cover, who has to say each one, when a point is due, and what must never be said) and may attach a brief as the meeting's notes. For a meeting where the user ticks `Coach this call` and confirms at Start that the other party agreed, the extension sends the settled lines of the transcript to the chat provider chosen for Coach, about every 15 seconds, and shows a strip above the transcript: the checklist's points grouped as the file groups them, ticked as the call covers them; a warning when the user says something on the never-say list; the doubts the other party raises; one suggested next question. After the call the final state is kept with the meeting and can be downloaded as its own file. Nothing about any one company is written into the extension.
+**Coach** follows a checklist during a Google Meet call. The user imports a checklist once in Settings (a small JSON file: the points a call must cover, who has to say each one, when a point is due, and what must never be said) and may attach a brief as the meeting's notes. For a meeting where the user ticks `Coach this call` and confirms at Start that the other party agreed, the extension sends the settled lines of the transcript to the user's chat provider, the one Ask uses (Coach has no provider of its own, decision 130), about every 15 seconds, and shows a strip above the transcript: the checklist's points grouped as the file groups them, ticked as the call covers them; a warning when the user says something on the never-say list; the doubts the other party raises; one suggested next question. After the call the final state is kept with the meeting and can be downloaded as its own file. Nothing about any one company is written into the extension.
 
 Coach is off unless the user turns it on in Settings, and then off for every meeting until the user ticks it for that meeting.
 
@@ -25,7 +25,7 @@ Figures only; the calls, their labels and the score files stay outside this repo
 | False never-say alarms | 0 | 5 |
 | Answers that could not be read | 0 | 6 |
 
-On Sol the median time from a line being said to its tick was about 33 seconds. A 15-minute call took about 38 requests and 183,000 input tokens, 95% of them read from the provider's cache, which is $0.054 a call at the provider's published prices of 2026-11-26. These usage figures are the second run's, on `gpt-6.1-sol`. The owner ruled that Coach's default model is `gpt-6.1-sol` (decision 122); Ask keeps its own default.
+On Sol the median time from a line being said to its tick was about 33 seconds. A 15-minute call took about 38 requests and 183,000 input tokens, 95% of them read from the provider's cache, which is $0.054 a call at the provider's published prices of 2026-11-26. These usage figures are the second run's, on `gpt-6.1-sol`. The owner ruled that Coach's default model is `gpt-6.1-sol` (decision 122); Ask keeps its own default. Only Sol has been measured. Coach on Anthropic is allowed and has not been measured: nothing above says how it would score, and a run of `pnpm eval:coach --provider anthropic` on the invented fixtures is owed before that path is called proven (T030).
 
 Where the figures come from: both columns of the table are from the second run (2026-11-26, the two models run a few minutes apart), both on the instruction of commit `a322e66` and with firm labels only. The commit that made Sol the default (`0626385`) changed no word of the instruction, so the instruction in this branch is the one the table measured. The owner's ruling on the model came before the second run, from the first run's cost table.
 
@@ -47,16 +47,16 @@ The two fixes the owner approved the build with, both in scope here:
 
 No quote from the owner covers these. They are how this spec reads what he approved, and each stands only until he says otherwise.
 
-- Coach has its own switch and its own provider and key entry in Settings (decision 116, from the design's correction 3).
+- Coach has its own switch in Settings (decision 116, from the design's correction 3). It has no provider or key entry of its own: the owner ruled that Coach uses Ask's provider (decision 130).
 - A description says what does not count in its own words, with no new field (decision 124).
 - The shape of the due point: `dueBy`, `closingMinute`, format version 2 (decision 125).
 - What the coach shows and leaves out (decision 127): ticks grouped by the checklist's groups; doubts and objections the other party raises are logged and those still open are shown near the end; the coach interrupts live only for a never-say slip; it does not count yeses, show a running talk ratio or prompt a close; after the call it may show two light signals. This follows research relayed as accepted by the owner on 2026-11-26; this repo holds no words of his on it.
 
 ### Open, for the owner
 
-Three of the readings change a standing rule of this repo. They are marked OPEN: the tasks that depend on them (T021, T023) do not start until he has answered (T036).
+Three of the readings changed a standing rule of this repo. Point 1 has been answered (below); points 2 and 3 are still OPEN, and the tasks that depend on them (T021, T023) do not start until he has answered them (T036).
 
-1. **OPEN: may Coach use a different provider from Ask at the same time?** Constitution I allows transcript text to go to "the user's selected chat model provider", one provider. With Coach on OpenAI and Ask on Anthropic, one meeting's transcript goes to both. The spec assumes yes. If no, Coach uses Ask's provider and its group shows no provider choice.
+1. **ANSWERED, 2026-11-27: may Coach use a different provider from Ask at the same time?** The owner, relayed: "(b) Coach uses Ask's provider". No. Coach has no provider of its own: one meeting's transcript goes to one provider, the user's selected chat provider (the chat provider setting), so Constitution I stands unamended on this point and no change to its wording is needed. Rulings that follow from it, by the spec's author and open to the owner (decision 130): the provider is read at every send and never kept for the meeting, so a change of the chat provider mid-meeting sends the next request to the new one, after the same checks; Coach's model is still not the user's choice and not Ask's chosen model (`gpt-6.1-sol` on OpenAI whatever model Ask is set to, decision 122; the chat default on Anthropic). "Ask's provider" means the chat provider setting whether or not Ask is on.
 2. **OPEN: may 017 FR-003 and FR-004 and 003 FR-016 be amended so Coach works with Ask off?** They are amended on this branch (decision 128). If no, Coach needs Ask on, and the three amendments are reverted.
 3. **OPEN: is the consent reminder forced on while Coach is ticked, whatever the user's setting?** Constitution I lets the user turn the reminder off; 001 FR-007 is amended on this branch (decision 126 covers asking first, not this). If no, the confirmation needs another place before Start.
 
@@ -64,8 +64,8 @@ Three of the readings change a standing rule of this repo. They are marked OPEN:
 
 - Q: Where is the per-meeting switch? → A: a tick box `Coach this call` beside the notes control, shown before Start, unticked for every meeting. Coach cannot be switched on for a meeting that is already running, because the confirmation belongs to Start.
 - Q: Can Coach be turned off during a meeting? → A: yes, with the tick box in the strip; nothing more is sent from then on. It can be turned on again in the same meeting unless the other party declined.
-- Q: Does Coach have its own key? → A: its own entry in Settings with its own provider choice and that provider's key field. A key is still stored once per provider, so Coach and Ask share the key when they use the same provider.
-- Q: Can the user choose Coach's model? → A: No. Coach uses its default for the chosen provider (decision 122 on OpenAI, the chat default on Anthropic). Only Sol has been measured.
+- Q: Does Coach have its own key? → A: No, and since 2026-11-27 no provider choice either (decision 130): Coach uses the chat provider, so the key is the chat provider's key, stored once per provider as for Ask. (This session answer first read: its own entry with its own provider choice; the owner's answer to open point 1 replaced it.)
+- Q: Can the user choose Coach's model? → A: No. Coach uses its default for the chat provider (decision 122 on OpenAI, whatever model Ask is set to; the chat default on Anthropic). Only Sol has been measured.
 - Q: What is the limit on requests? → A: 360 readable answers per meeting. One request per 15-second beat is the most there can be, four a minute, so 360 covers at least 90 minutes whatever the call is like; at the rate measured on 15-minute calls (about 2.5 a minute) it is about two hours and a half. Failed, abandoned and unreadable requests do not use it up; the last check at Stop is outside it.
 - Q: When is a doubt no longer open? → A: when the user marks it dealt with. The coach does not judge whether a doubt was answered: that would change the proven instruction.
 - Q: What is "near the end"? → A: from the checklist's `closingMinute` on, when the file gives one; a checklist without it shows the open doubts as a count the user can open at any time.
@@ -198,7 +198,7 @@ After Stop the strip shows what was done and when, what was not, the slips, the 
 
 ### User Story 7 - Set Coach up, with or without Ask (Priority: P2)
 
-In Settings the user turns Coach on, chooses the provider, enters its key if it is not saved, and imports a checklist file. Ask can be off the whole time.
+In Settings the user turns Coach on, enters the chat provider's key if it is not saved, and imports a checklist file. There is no provider choice in Coach's group: Coach uses the chat provider. Ask can be off the whole time (open point 2).
 
 **Why this priority**: without it nobody reaches story 1; it is P2 only because it is done once.
 
@@ -207,7 +207,7 @@ In Settings the user turns Coach on, chooses the provider, enters its key if it 
 **Acceptance Scenarios**:
 
 1. **Given** a fresh install, **When** the user opens Settings, **Then** a Coach group shows one tick box, unticked, and nothing else of Coach is on any screen.
-2. **Given** the box is ticked, **When** the group is drawn, **Then** it shows the provider choice, that provider's key field, what that provider keeps, and the checklist control; with no key or no checklist it says which is missing.
+2. **Given** the box is ticked, **When** the group is drawn, **Then** it shows the chat provider's key field, what that provider keeps, and the checklist control, and no provider choice; with no key or no checklist it says which is missing.
 3. **Given** a file that `parseChecklist` refuses, **When** it is imported, **Then** every problem is listed, nothing is stored and an earlier checklist stays.
 4. **Given** a valid file, **When** it is imported, **Then** the group shows its name, the number of points and the date, and `Coach this call` is offered on the main view.
 5. **Given** Ask is off and Coach is set up, **When** the user ticks `Coach this call`, **Then** the notes control is shown, a meeting with Coach sends its requests, and no element of Ask appears.
@@ -242,6 +242,7 @@ The provider is down, slow, refuses the key or answers with something unreadable
 - The notes are replaced during the call: the new notes go with the next request and the old text is not sent again (008 FR-012, as the core already does).
 - The checklist is replaced or removed in Settings while a meeting with Coach runs: that meeting keeps the checklist it started with; the record of a past meeting keeps its own copy.
 - A checklist with no transcript-notice entry: the confirmation at Start is still required; no point is ticked by it.
+- The user changes the chat provider (or its key) while a meeting with Coach runs: the next request goes to the new provider, with the model Coach has for it, after the same checks (a key present for it, the setting on and the rest of FR-062); if that provider has no key, nothing is sent and the strip says so as for any missing key. The record says which provider and model the latest request went to. The earlier requests are not resent.
 - The user edits a line's text (020) or its speaker (002) after the last check: the record does not change.
 - Two panels are open: both show the same state; a control pressed in one shows in the other.
 - A second meeting cannot start while one runs (001), so there is never more than one coach.
@@ -259,12 +260,12 @@ The provider is down, slow, refuses the key or answers with something unreadable
 **Setting up**
 
 - **FR-001**: Settings MUST have a Coach group with one tick box that turns Coach on and off, off by default. While it is off, no element of Coach appears outside that group, no coach request is made and no beat runs.
-- **FR-002**: While Coach's setting is on, the group MUST show: a provider choice (OpenAI by default), the key field of that provider, what that provider keeps (the same disclosure Ask shows), and the checklist control. This MUST hold whether Ask is on or off (decision 128).
-- **FR-003**: A chat key MUST still be stored once per provider (003): the key shown in Coach's group is the one Ask uses for the same provider. Coach adds no second credential.
-- **FR-004**: Coach MUST use its default model for the chosen provider (`gpt-6.1-sol` on OpenAI, decision 122; the chat default on Anthropic) and MUST offer no model choice.
+- **FR-002**: While Coach's setting is on, the group MUST show: the key field of the chat provider (the provider Ask uses; decision 130), what that provider keeps (the same disclosure Ask shows), and the checklist control. It MUST show no provider choice. This MUST hold whether Ask is on or off (decision 128; open point 2).
+- **FR-003**: A chat key MUST still be stored once per provider (003): the key shown in Coach's group is the chat provider's key, the one Ask uses. Coach adds no second credential and no provider choice (decision 130).
+- **FR-004**: Coach MUST use its default model for the chat provider (`gpt-6.1-sol` on OpenAI, decision 122, even when Ask is set to another OpenAI model; the chat default on Anthropic) and MUST offer no model choice.
 - **FR-005**: Importing a checklist MUST accept one `.json` file of at most 100,000 characters, validate it, and either store it whole or refuse it showing every problem found; a refused file changes nothing. On top of the format's rules, a file with more than 100 points, more than 100 never-say entries, or a pattern longer than 200 characters MUST be refused, and so MUST a file with a pattern that does not finish within 100 ms on each of the import's stress inputs (FR-058). No pattern MUST be run in the service worker at import.
 - **FR-006**: The imported checklist MUST be kept in the extension's local storage only, replaced whole by the next import and removed by its remove control. The group MUST show its name, its number of points and the date it was imported.
-- **FR-007**: Coach is **available** when its setting is on, a checklist is imported and a key is saved for its provider. While it is on and not available, the group MUST say which of the two is missing.
+- **FR-007**: Coach is **available** when its setting is on, a checklist is imported and a key is saved for the chat provider. While it is on and not available, the group MUST say which of the two is missing.
 
 **Switching it on for one meeting**
 
@@ -281,7 +282,7 @@ The provider is down, slow, refuses the key or answers with something unreadable
 
 - **FR-016**: While a meeting with Coach runs and Coach is on for it, the extension MUST examine the meeting on a 15-second beat, with the side panel open or closed. A request MUST be made only when a settled line is new or changed or a point must be judged again, never while another is in flight, never before the confirmation, never after Coach was turned off, and never while FR-014, FR-026 or FR-046 to FR-048 hold it back.
 - **FR-017**: A coach request MUST hold only: the fixed instruction; the checklist's point ids, who must say each, and their descriptions; the never-say entries that have a description; the user's name; the meeting's settled lines (reference, time, speaker as shown, text), each sent once and again only when changed; the notes, once and again when replaced; and the coach's own earlier answers for that meeting. It MUST NOT hold audio, the meeting platform's kept captions, Ask's questions or answers, a line that is not settled, the checklist's patterns, labels or approved lines, or a key.
-- **FR-018**: Coach requests MUST go only to the provider chosen for Coach. Nothing of Coach goes anywhere else.
+- **FR-018**: Coach requests MUST go only to the chat provider (the chat provider setting), which MUST be read at every send and never kept for the meeting: after a change of the chat provider, the next request goes to the new one, after the same checks (FR-062). No code path MUST send one meeting's coach request to any other provider. Nothing of Coach goes anywhere else.
 - **FR-019**: Only settled lines count (022 FR-009), so the strip runs behind the call. The strip MUST carry one line of help saying it is about half a minute behind.
 - **FR-020**: When a meeting with Coach stops for any reason the extension can see, every line not yet checked MUST be checked in one last request, started in the Stop flow itself, at once, and abandoned if it has not finished within 20 seconds. It is made only if, at that moment, Coach is switched on for the meeting, its setting is on, a key is present, and consent is neither held nor declined. It ignores only the limit of FR-026, a failure pause and the retry spacing; it never ignores consent or the off switch. A request in flight at Stop is abandoned first and its lines join the last check. It is tried once. Whether it finishes or not, the record is then closed; a record whose last check did not finish says from what time the call was not checked (FR-041). Stop wins over every other pending change.
 - **FR-021**: A point's description MAY say what does not count as covering it, in the description's own words (up to 300 characters). The request MUST carry every description whole and unchanged, and the fixed instruction MUST tell the model that everything a description requires must be met, that what it says does not count does not count, and that a part-match is not a tick. A contract test MUST hold both.
@@ -337,11 +338,11 @@ The provider is down, slow, refuses the key or answers with something unreadable
 - **FR-059**: An entry that overruns its limit during a call MUST be switched off for the rest of that meeting; the worker is stopped and started again without it, the other entries go on, and the strip, the record and its file say which never-say entry is no longer checked. If the entry is one of the transcript question's patterns, the question asked again can no longer be recognised: the confirmation at Start stands, Coach goes on, and the strip and the record say that the question is no longer listened for.
 - **FR-060**: Every change to a coach record MUST go through one path in the service worker that applies changes one at a time, each to the record as it then is. Each stored field has one owner (the beat, the commands, or Stop), and what the user sees as Coach's state is worked out from those fields, never stored as one value that several writers set. A beat's result is applied only to the fields a beat owns, only if the request it belongs to is still the record's current one, the meeting is still running and Coach is still switched on; otherwise the result is discarded. A command's change made while a request is in flight MUST survive that request's completion.
 - **FR-061**: Turning Coach off, or stopping the meeting, MUST abandon the request in flight. An abandoned request is not a failure, is not counted, pauses nothing and schedules no retry; its lines stay unchecked and go with the next request or the last check.
-- **FR-062**: Every request, the last check included, MUST be made only if, at the moment it is sent, Coach's setting is on, a key is present for its provider, the meeting was confirmed at Start, Coach is switched on for it, and consent is neither held nor declined. No request MUST ever be made for a meeting outside its own run and Stop flow: not when a panel opens it, not when the service worker starts, not on any later event.
+- **FR-062**: Every request, the last check included, MUST be made only if, at the moment it is sent, Coach's setting is on, a key is present for the chat provider as it is at that moment, the meeting was confirmed at Start, Coach is switched on for it, and consent is neither held nor declined. No request MUST ever be made for a meeting outside its own run and Stop flow: not when a panel opens it, not when the service worker starts, not on any later event.
 
 ### Key Entities
 
-- **Coach settings**: on or off, and the provider. No key.
+- **Coach settings**: on or off. No provider (decision 130), no key, no model.
 - **Imported checklist**: the validated checklist (022, with version 2's due points), its file name and the date it was imported.
 - **Coach record**: one per meeting with Coach (FR-039).
 - **Point state**: open, done (line id, time, by an answer or by the confirmation), overdue (minute), still to do, not done (the call was checked to its end), not checked (it was not).
@@ -401,7 +402,7 @@ The limit is 360 readable answers: 90 minutes at the ceiling, so a call of up to
 
 ## Assumptions
 
-- The figures above come from five calls; they are a reason to build, not a guarantee. Only `gpt-6.1-sol` has been measured as the coach; the Anthropic default is offered because Coach follows the provider contract, and the manual check says so until it has been run through the harness.
+- The figures above come from five calls; they are a reason to build, not a guarantee. Only `gpt-6.1-sol` has been measured as the coach (022, run 2). Coach on Anthropic is allowed, because it follows the provider contract, and it is unmeasured: a run of `pnpm eval:coach --provider anthropic` on the invented fixtures is owed before the Anthropic path is called proven (T030), and until then the manual check says so.
 - The provider's cache keeps hitting when earlier turns are replayed byte for byte, as measured; if a provider changes that, cost rises and accuracy does not change.
 - English calls. The transcription's punctuation is good enough to count questions for the second observation; where it is not, the observation is not shown (fewer than six).
 - A user who turns Coach on has read what the provider keeps; the disclosure is the same text Ask shows, with Coach's sentence added.

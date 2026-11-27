@@ -1,6 +1,6 @@
 # Contract: Coach on screen (023)
 
-Every string here is a working label. Each goes through the copy review before it ships and is recorded as K51 in `specs/006-panel-redesign/copy-review.md` (FR-053); the review may change the words, not the behaviour. `{provider}` is `OpenAI` or `Anthropic`.
+Every string here is a working label. Each goes through the copy review before it ships and is recorded as K51 in `specs/006-panel-redesign/copy-review.md` (FR-053); the review may change the words, not the behaviour. `{provider}` is the name of the chat provider (`OpenAI` or `Anthropic`): Coach has no provider of its own (decision 130, 2026-11-27).
 
 ## Surfaces
 
@@ -21,16 +21,16 @@ Nothing else changes. With Coach's setting off, only the Settings group's tick b
 |---|---|---|
 | S1 | `Coach` | group heading |
 | S2 | `Follow a checklist during the call` | the tick box |
-| S3 | `Provider` | label of the choice (`OpenAI`, `Claude`, as under Questions) |
+| S3 | (removed 2026-11-27) | Coach's group has no provider choice: Coach uses the chat provider (decision 130). The id is not reused |
 | S4 | `Checklist` | heading over the import control |
 | S5 | `Import checklist` | button, no checklist stored |
 | S6 | `{name} · {n} points · imported {date}` | a checklist is stored |
 | S7 | `Replace` , `Remove` | buttons beside S6 |
 | S8 | `This file can't be used as a checklist:` | above the list of problems |
 | S9 | `Add a checklist to use Coach.` | setting on, no checklist |
-| S10 | `Add a {provider} key to use Coach.` | setting on, no key for the provider |
+| S10 | `Add a {provider} key to use Coach.` | setting on, no key for the chat provider |
 
-The key field is the existing `KeyBlock` for the chosen provider and the retention text the existing `ChatRetention`, closed by default (018). `ChatRetention`'s text gains one sentence per provider, in setup and Settings (FR-052):
+The key field is the existing `KeyBlock` for the chat provider and the retention text the existing `ChatRetention`, closed by default (018). `ChatRetention`'s text gains one sentence per provider, in setup and Settings (FR-052):
 
 | Id | String |
 |---|---|
