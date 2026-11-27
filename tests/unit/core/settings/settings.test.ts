@@ -48,35 +48,31 @@ describe('parseSettings', () => {
       cleanTranscript: true,
       showMeetCaptions: false,
       askEnabled: true,
-      coach: { enabled: false, provider: 'openai' },
+      coach: { enabled: false },
     });
   });
 
-  // 023 FR-001, FR-002: Coach is off by default, on OpenAI, and read field by field like the other settings.
+  // 023 FR-001, FR-002 (decision 130): Coach is off by default and has no provider of its own; it reads field by field.
   it('coach: off unless the user turned it on, field by field with defaults', () => {
-    expect(parseSettings(undefined).coach).toEqual({ enabled: false, provider: 'openai' });
-    expect(parseSettings({ userName: 'Alex', firstRunComplete: true }).coach).toEqual({
-      enabled: false,
-      provider: 'openai',
-    });
-    expect(parseSettings({ coach: { enabled: true } }).coach).toEqual({ enabled: true, provider: 'openai' });
-    expect(parseSettings({ coach: { enabled: 'yes', provider: 'anthropic' } }).coach).toEqual({
-      enabled: false,
-      provider: 'anthropic',
-    });
-    expect(parseSettings({ coach: { enabled: true, provider: 'gemini' } }).coach).toEqual({
-      enabled: true,
-      provider: 'openai',
-    });
-    expect(parseSettings({ coach: 'on' }).coach).toEqual({ enabled: false, provider: 'openai' });
+    expect(parseSettings(undefined).coach).toEqual({ enabled: false });
+    expect(parseSettings({ userName: 'Alex', firstRunComplete: true }).coach).toEqual({ enabled: false });
+    expect(parseSettings({ coach: { enabled: true } }).coach).toEqual({ enabled: true });
+    expect(parseSettings({ coach: { enabled: 'yes' } }).coach).toEqual({ enabled: false });
+    expect(parseSettings({ coach: 'on' }).coach).toEqual({ enabled: false });
   });
 
-  it('coach: keeps only its two fields, so nothing key-shaped or model-shaped can ride along', () => {
+  it('coach: a stored object from before the ruling, with its old provider field, parses cleanly and drops it', () => {
+    expect(parseSettings({ coach: { enabled: true, provider: 'anthropic' } }).coach).toEqual({ enabled: true });
+    expect(parseSettings({ coach: { enabled: true, provider: 'gemini' } }).coach).toEqual({ enabled: true });
+    expect(parseSettings({ coach: { enabled: false, provider: 'openai' } }).coach).toEqual({ enabled: false });
+  });
+
+  it('coach: keeps only its one field, so nothing key-shaped, model-shaped or provider-shaped can ride along', () => {
     const read = parseSettings({
       coach: { enabled: true, provider: 'openai', apiKey: 'sk_test_x', model: 'gpt-6-luna', token: 't' },
     });
-    expect(read.coach).toEqual({ enabled: true, provider: 'openai' });
-    expect(Object.keys(read.coach).sort()).toEqual(['enabled', 'provider']);
+    expect(read.coach).toEqual({ enabled: true });
+    expect(Object.keys(read.coach)).toEqual(['enabled']);
   });
 
   // 017 FR-001, SC-005 (design decision 103): Ask is on by default, installs from before 017 included.
@@ -123,7 +119,7 @@ describe('parseSettings', () => {
       cleanTranscript: true,
       showMeetCaptions: false,
       askEnabled: true,
-      coach: { enabled: false, provider: 'openai' },
+      coach: { enabled: false },
     });
   });
 

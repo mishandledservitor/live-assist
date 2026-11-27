@@ -4,6 +4,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defaultModel } from '@/core/chat/models';
 import type { LineMatches } from '@/core/coach/match';
 import type { CoachRecord } from '@/core/coach/record';
 import { createMeetingControl, coachSettingSwitchedOff } from '@/entrypoints/background/meeting-control';
@@ -48,6 +49,7 @@ const ready = () => {
     consentReminder: true,
     firstRunComplete: true,
     headphonesNoticeDismissed: false,
+    // Stored before decision 130, with Coach's old provider field: read and dropped.
     coach: { enabled: true, provider: 'openai' },
   });
   local.data.set(CREDENTIALS_KEY, { elevenLabsApiKey: 'sk_test_fixture_bg_key_b4c1' });
@@ -146,6 +148,9 @@ async function send(message: unknown, sender: unknown = PANEL): Promise<unknown>
 }
 const start = (tabId = MEET_TAB, coach?: { confirmedAt: number }) =>
   send({ type: 'meeting/start', tabId, language: { kind: 'auto' }, ...(coach ? { coach } : {}) });
+/** The user's chat settings, as Settings → Questions saves them (Coach has no provider of its own: decision 130). */
+const setChat = (chat: { provider: 'openai' | 'anthropic'; models?: { openai?: string; anthropic?: string } }) =>
+  local.data.set(SETTINGS_KEY, { ...(local.data.get(SETTINGS_KEY) as object), chat });
 const ofType = (type: string) => sent.filter((m) => (m as { type: string }).type === type);
 const records = () => db.getAll('coachRecords');
 
@@ -156,24 +161,30 @@ describe('Start with Coach: the refusals start nothing and write no record (FR-0
       () =>
         local.data.set(SETTINGS_KEY, {
           ...(local.data.get(SETTINGS_KEY) as object),
-          coach: { enabled: false, provider: 'openai' },
+          coach: { enabled: false },
         }),
       MEET_TAB,
       'coach-unavailable',
     ],
     ['no checklist is stored', () => local.data.delete(COACH_CHECKLIST_KEY), MEET_TAB, 'coach-unavailable'],
     [
-      'no key is saved for Coach’s provider',
+      'no key is saved for the chat provider',
       () => local.data.delete('openaiCredential'),
       MEET_TAB,
       'coach-unavailable',
     ],
     [
-      'the other provider’s key is saved, not Coach’s',
+      'the other provider’s key is saved, not the chat provider’s',
       () => {
         local.data.delete('openaiCredential');
         local.data.set('anthropicCredential', 'sk_test_fixture_anth_1111');
       },
+      MEET_TAB,
+      'coach-unavailable',
+    ],
+    [
+      'the chat provider is Anthropic and only OpenAI’s key is saved',
+      () => setChat({ provider: 'anthropic' }),
       MEET_TAB,
       'coach-unavailable',
     ],
@@ -214,6 +225,24 @@ describe('Start with Coach', () => {
       switch: 'on',
       checklist: { name: 'Invented club call' },
     });
+  });
+
+  it('writes the record for the chat provider with Coach’s model for it: Anthropic’s key and the Anthropic Coach model', async () => {
+    ready();
+    local.data.delete('openaiCredential');
+    local.data.set('anthropicCredential', 'sk_test_fixture_anth_1111');
+    setChat({ provider: 'anthropic' });
+    expect(await start(MEET_TAB, { confirmedAt: 5 })).toMatchObject({ ok: true });
+    const [record] = await records();
+    expect(record).toMatchObject({ provider: 'anthropic', model: defaultModel('anthropic') });
+  });
+
+  it('on OpenAI the record’s model is gpt-6.1-sol even when Ask is set to another OpenAI model', async () => {
+    ready();
+    setChat({ provider: 'openai', models: { openai: 'gpt-6-luna' } });
+    expect(await start(MEET_TAB, { confirmedAt: 5 })).toMatchObject({ ok: true });
+    const [record] = await records();
+    expect(record).toMatchObject({ provider: 'openai', model: 'gpt-6.1-sol' });
   });
 
   it('the timing travels in the begin message in both modes: the constants in production, the test’s stored values in the e2e build', async () => {
@@ -451,7 +480,7 @@ describe('routing', () => {
       {
         [SETTINGS_KEY]: {
           oldValue: settings,
-          newValue: { ...settings, coach: { enabled: false, provider: 'openai' } },
+          newValue: { ...settings, coach: { enabled: false } },
         },
       },
       'local',

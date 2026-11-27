@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { commandChange, stopChange } from '@/core/coach/changes';
+import { defaultModel } from '@/core/chat/models';
 import { COACH_PROMPT } from '@/core/coach/prompt';
 import { READABLE_LIMIT, type CoachRecord, type UncheckedWhy } from '@/core/coach/record';
 import {
@@ -201,7 +202,7 @@ describe('FR-062: every send is checked at the moment of sending', () => {
     const session = sessionFor(w, {
       coachSettings: () => {
         reads += 1;
-        return Promise.resolve({ enabled: reads === 1, provider: 'openai' });
+        return Promise.resolve({ enabled: reads === 1 });
       },
     });
     await session.beat(ID, w.matches());
@@ -1168,4 +1169,98 @@ describe('a store error while the beat replies does not end Coach for the meetin
     seed(w, { phase: 'ended' });
     expect((await sessionFor(w).beat(ID, w.matches())).stop).toBe(true);
   });
+});
+
+// 023 FR-018, decision 130 (owner, 2026-11-27: "(b) Coach uses Ask's provider"): Coach has no provider of its own. One
+// meeting's transcript goes to one provider: the chat provider, read at every send.
+describe('Coach sends only to the chat provider, read at every send', () => {
+  const sent = (w: World, id: 'openai' | 'anthropic') => w.providers[id].requests;
+
+  it('with the chat provider on Anthropic, the request goes to Anthropic with the Coach model for Anthropic and never to OpenAI', async () => {
+    const w = world();
+    seed(w); // the record was seeded on OpenAI and Sol: it does not decide where a request goes
+    w.settings.provider = 'anthropic';
+    await sessionFor(w).beat(ID, w.matches());
+    expect(sent(w, 'anthropic')).toHaveLength(1);
+    expect(sent(w, 'anthropic')[0]?.model).toBe(defaultModel('anthropic'));
+    expect(sent(w, 'openai')).toHaveLength(0);
+    expect(stored(w)).toMatchObject({ provider: 'anthropic', model: defaultModel('anthropic') });
+  });
+
+  it('with the chat provider on OpenAI the request uses gpt-6.1-sol, whatever model the record or Ask holds', async () => {
+    const w = world();
+    seed(w, { model: 'gpt-6-luna' });
+    w.settings.provider = 'openai';
+    await sessionFor(w).beat(ID, w.matches());
+    expect(sent(w, 'openai')).toHaveLength(1);
+    expect(sent(w, 'openai')[0]?.model).toBe('gpt-6.1-sol');
+    expect(sent(w, 'anthropic')).toHaveLength(0);
+  });
+
+  it('a change of chat provider between two beats sends the second beat to the new provider', async () => {
+    const w = world();
+    seed(w);
+    const session = sessionFor(w);
+    await session.beat(ID, w.matches());
+    expect(sent(w, 'openai')).toHaveLength(1);
+    w.settings.provider = 'anthropic';
+    w.provider.then({ kind: 'answer', text: 'unused' });
+    // A first answer that could not be read spaces the next try; here the first was readable, so new lines make the second.
+    w.segments = [
+      ...w.segments,
+      { ...w.segments[w.segments.length - 1]!, id: 'late', text: 'One more thing from the call.' },
+    ];
+    await w.advance(60_000);
+    await session.beat(ID, w.matches());
+    expect(sent(w, 'openai')).toHaveLength(1);
+    expect(sent(w, 'anthropic')).toHaveLength(1);
+    expect(sent(w, 'anthropic')[0]?.model).toBe(defaultModel('anthropic'));
+    expect(stored(w).provider).toBe('anthropic');
+  });
+
+  it('reads the chat provider again at the last look: a change while the beat waited decides where it goes, with that provider’s own checks', async () => {
+    const w = world();
+    seed(w);
+    let reads = 0;
+    const session = sessionFor(w, {
+      chatProvider: () => {
+        reads += 1;
+        return Promise.resolve(reads === 1 ? 'openai' : 'anthropic');
+      },
+    });
+    await session.beat(ID, w.matches());
+    expect(reads).toBeGreaterThanOrEqual(2);
+    expect(sent(w, 'openai')).toHaveLength(0);
+    expect(sent(w, 'anthropic')).toHaveLength(1);
+    expect(sent(w, 'anthropic')[0]?.model).toBe(defaultModel('anthropic'));
+  });
+
+  it('no key for the chat provider is no request at all: it never falls back to the provider that has a key', async () => {
+    const w = world();
+    seed(w);
+    w.settings.provider = 'anthropic';
+    w.keys.anthropic = false;
+    await sessionFor(w).beat(ID, w.matches());
+    await sessionFor(w).finish(ID, w.matches());
+    expect(sent(w, 'openai')).toHaveLength(0);
+    expect(sent(w, 'anthropic')).toHaveLength(0);
+  });
+
+  it.each(['openai', 'anthropic'] as const)(
+    'with the chat provider on %s, no beat and no last check reaches the key store or a request for any other provider',
+    async (chat) => {
+      const w = world();
+      seed(w);
+      w.settings.provider = chat;
+      const session = sessionFor(w);
+      await session.beat(ID, w.matches());
+      await session.finish(ID, w.matches());
+      const other = chat === 'openai' ? 'anthropic' : 'openai';
+      expect(sent(w, other)).toHaveLength(0);
+      expect(sent(w, chat).length).toBeGreaterThanOrEqual(1);
+      expect(w.asked.length).toBeGreaterThan(0);
+      expect(new Set(w.asked)).toEqual(new Set([chat]));
+      expect(stored(w).phase).toBe('ended');
+    },
+  );
 });

@@ -3,6 +3,7 @@
 // the record as it then is; Stop makes the one last check, once, in the Stop flow, and closes the record; nothing is ever sent
 // for a meeting that has ended. Every change to a coach record is one `CoachStore.update`. This module runs no checklist
 // pattern (the matches arrive from the offscreen document's worker) and logs counts and kinds only (FR-054).
+import type { ChatProviderId } from '../../core/chat/models';
 import type { MeetingContextRecord } from '../../core/chat/notes';
 import {
   ChatError,
@@ -11,6 +12,7 @@ import {
   type ChatUsage,
   isChatErrorKind,
 } from '../../core/chat/provider';
+import { coachDefaultModel } from '../../core/coach/defaults';
 import { beatChange, beatPatchOf, stopChange, stopPatchOf } from '../../core/coach/changes';
 import { coachLines } from '../../core/coach/lines';
 import type { LineMatches } from '../../core/coach/match';
@@ -53,6 +55,11 @@ export interface CoachSessionDeps {
   contexts: Pick<ContextRepo, 'get'>;
   /** Coach's setting, read at the moment of every send (FR-062). */
   coachSettings: () => Promise<CoachSettings>;
+  /**
+   * The chat provider setting: the one provider Coach sends to (decision 130, owner 2026-11-27). Read at every send and never
+   * kept for the meeting; the record's own `provider` only says where the latest request went.
+   */
+  chatProvider: () => Promise<ChatProviderId>;
   /** The key, read at the moment of every send: only whether one is configured, never its value. */
   credentials: ChatCredentialSource;
   /** Epoch ms. */
@@ -103,7 +110,13 @@ const matchesOfRecord = (record: CoachRecord): LineMatches => ({
 });
 
 /** How a request ended, or that it never left: the record no longer allowed it at the last look (not a failure). */
-type Asked = BeatOutcome | { kind: 'not-sent'; why: RequestRefusal };
+type Asked = (BeatOutcome | { kind: 'not-sent'; why: RequestRefusal }) & { via?: Via };
+
+/** Where a request goes: the chat provider, read at the last look, and Coach's model for it (FR-004, decision 130). */
+interface Via {
+  provider: ChatProviderId;
+  model: string;
+}
 
 interface Live {
   controller: AbortController;
@@ -133,16 +146,25 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
     return { meeting, segments, notes: brief(notes) };
   }
 
-  /** Coach's setting and the key, now (FR-062). A read that fails is read as off. */
-  async function sendable(record: Pick<CoachRecord, 'provider'>): Promise<{ settingOn: boolean; keyPresent: boolean }> {
+  /** Coach's setting, the chat provider and whether it has a key, now (FR-062). A read that fails is read as off. */
+  async function sendable(
+    known?: ChatProviderId,
+  ): Promise<{ settingOn: boolean; keyPresent: boolean; chat: ChatProviderId | null }> {
+    const chat = known ?? (await deps.chatProvider().catch(() => null));
     const [settings, key] = await Promise.all([
       deps.coachSettings().catch(() => ({ enabled: false })),
-      deps.credentials
-        .status(record.provider as Parameters<ChatCredentialSource['status']>[0])
-        .catch(() => ({ configured: false })),
+      chat ? deps.credentials.status(chat).catch(() => ({ configured: false })) : { configured: false },
     ]);
-    return { settingOn: settings.enabled, keyPresent: key.configured };
+    return { settingOn: settings.enabled, keyPresent: key.configured, chat };
   }
+
+  /** The record as it was when the request went: with the provider and model it was sent to. */
+  const sentVia = (record: CoachRecord, via: Via | undefined): CoachRecord =>
+    via ? { ...record, provider: via.provider, model: via.model } : record;
+
+  /** The record as the beat prepares its request: addressed to the chat provider as it is now. */
+  const addressed = (record: CoachRecord, chat: ChatProviderId | null): CoachRecord =>
+    chat ? { ...record, provider: chat, model: coachDefaultModel(chat) } : record;
 
   /** Only the e2e build names a settle time; a failing read is the default. */
   const settle = (): Promise<number | undefined> =>
@@ -179,28 +201,33 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
    */
   async function mayStillSend(
     meetingId: string,
-    record: Pick<CoachRecord, 'provider'>,
     token: string,
     final: boolean,
     nowMs: number,
   ): Promise<
-    { ok: true; provider: ChatProvider | null } | { ok: false; why: RequestRefusal; provider: ChatProvider | null }
+    | { ok: true; provider: ChatProvider | null; via: Via }
+    | { ok: false; why: RequestRefusal; provider: ChatProvider | null; via: Via | null }
   > {
     // The wait for the queue: every update asked before this point has landed. Nothing below is read before it.
     await deps.records.update(meetingId, { owner: 'beat', apply: () => null });
-    const provider = await deps.credentials.providerFor(
-      record.provider as Parameters<ChatCredentialSource['providerFor']>[0],
-    );
-    const now = await sendable(record);
+    // The chat provider is read here, once, and everything below is for that provider: the provider built from its key, its
+    // key's status and the model (decision 130). A read that throws sends nothing.
+    const chat = await deps.chatProvider();
+    const via: Via = { provider: chat, model: coachDefaultModel(chat) };
+    const provider = await deps.credentials.providerFor(chat);
+    const now = await sendable(chat);
     // The record is the very last read: whatever changed it while the setting and the key were read is seen here.
     const seen = await deps.records.get(meetingId);
-    if (!seen) return { ok: false, why: 'closed', provider };
-    const may = mayRequest({ ...seen, inFlight: null }, { ...now, final, nowMs });
-    if (!may.ok) return { ...may, provider };
+    if (!seen) return { ok: false, why: 'closed', provider, via };
+    const may = mayRequest(
+      { ...seen, inFlight: null },
+      { settingOn: now.settingOn, keyPresent: now.keyPresent, final, nowMs },
+    );
+    if (!may.ok) return { ...may, provider, via };
     // The request must still be the record's own, and a last check must be the Stop flow's.
-    if (seen.inFlight?.token !== token) return { ok: false, why: 'in-flight', provider };
-    if (final && seen.phase !== 'closing') return { ok: false, why: 'closed', provider };
-    return { ok: true, provider };
+    if (seen.inFlight?.token !== token) return { ok: false, why: 'in-flight', provider, via };
+    if (final && seen.phase !== 'closing') return { ok: false, why: 'closed', provider, via };
+    return { ok: true, provider, via };
   }
 
   /**
@@ -209,28 +236,27 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
    * abort it from the moment it was decided on; the record is read again after the last await and nothing but a
    * synchronous check lies between that read and the provider call.
    */
-  async function ask(
-    meetingId: string,
-    record: Pick<CoachRecord, 'provider'>,
-    request: BeatRequest,
-    limitMs: number,
-    nowMs: number,
-  ): Promise<Asked> {
+  async function ask(meetingId: string, request: BeatRequest, limitMs: number, nowMs: number): Promise<Asked> {
     const entry: Live = { controller: new AbortController(), token: request.token, reason: null };
     live.set(meetingId, entry);
     let timer: unknown = null;
     try {
       // A look that throws (the key store, the queue's barrier) has sent nothing: not a request, so not a failure either.
-      const may = await mayStillSend(meetingId, record, request.token, request.final, nowMs).catch((error: unknown) => {
+      const may = await mayStillSend(meetingId, request.token, request.final, nowMs).catch((error: unknown) => {
         deps.logger.warn('coach look failed', { kind: kindOf(error) });
-        return { ok: false, why: 'look-failed', provider: null } as const;
+        return { ok: false, why: 'look-failed', provider: null, via: null } as const;
       });
-      const { provider } = may;
+      const { provider, via } = may;
       if (entry.controller.signal.aborted) return { kind: 'aborted' };
       if (!may.ok) return { kind: 'not-sent', why: may.why };
       // No provider for a key that the status read found: the key went. Not sent, and said so (never a failure). The record's
       // own reasons come first (data-model.md order), so this is the reason only when nothing else refused.
-      if (!provider) return { kind: 'not-sent', why: 'no-key' };
+      if (!provider || !via) return { kind: 'not-sent', why: 'no-key' };
+      // The request is addressed to the chat provider as read at the last look, whatever it was prepared for.
+      const outgoing =
+        via.model === request.built.request.model
+          ? request.built.request
+          : { ...request.built.request, model: via.model };
       timer = timers.set(() => {
         if (entry.reason === null) entry.reason = 'timeout';
         entry.controller.abort();
@@ -244,7 +270,7 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
         let usage: ChatUsage | null = null;
         let done = false;
         try {
-          for await (const event of provider.stream(request.built.request, entry.controller.signal)) {
+          for await (const event of provider.stream(outgoing, entry.controller.signal)) {
             if (event.type === 'text') text += event.text;
             else if (event.type === 'done') {
               usage = event.usage;
@@ -259,8 +285,8 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
       })();
       void collect.catch(() => undefined);
       const first = await Promise.race([collect, aborted]);
-      if (first !== 'aborted') return first;
-      return entry.reason === 'timeout' ? { kind: 'failed', error: 'timeout' } : { kind: 'aborted' };
+      if (first !== 'aborted') return { ...first, via };
+      return entry.reason === 'timeout' ? { kind: 'failed', error: 'timeout', via } : { kind: 'aborted', via };
     } finally {
       if (timer !== null) timers.clear(timer);
       if (live.get(meetingId) === entry) live.delete(meetingId);
@@ -279,7 +305,7 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
       requested: outcome !== null,
       outcome: outcome?.kind ?? null,
       kind: outcome?.kind === 'failed' ? outcome.error : (after?.run.lastKind ?? null),
-      model: before.model,
+      model: after?.model ?? before.model,
       ms,
       readable: after?.counts.readable ?? null,
       unreadable: after?.counts.unreadable ?? null,
@@ -368,7 +394,7 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
       if (!stored) return { view: null, stop: true };
       meeting = stored.meeting;
       const nowMs = nowMsOf(stored.meeting);
-      const { settingOn, keyPresent } = await sendable(first);
+      const { settingOn, keyPresent, chat } = await sendable();
       const settleMs = await settle();
       const mine = newToken();
 
@@ -380,7 +406,7 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
           // A request older than 40 s that no live call here stands behind was lost with a stopped worker: not a failure.
           const lost = r.inFlight !== null && !live.has(meetingId) && nowMs - r.inFlight.since > IN_FLIGHT_STALE_MS;
           const base = lost ? { ...r, inFlight: null } : r;
-          const prepared = prepareBeat(base, {
+          const prepared = prepareBeat(addressed(base, chat), {
             meeting: stored.meeting,
             segments: stored.segments,
             notes: stored.notes,
@@ -393,7 +419,10 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
             token: mine,
           });
           request = prepared.request;
-          return beatPatchOf(prepared.record);
+          // The record says where the latest request went: a beat that sends nothing leaves it as it was.
+          return beatPatchOf(
+            prepared.request ? prepared.record : { ...prepared.record, provider: base.provider, model: base.model },
+          );
         }),
       );
       if (!updated) return { view: null, stop: true };
@@ -402,7 +431,7 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
       token = sending.token;
 
       // The last look (FR-062) is inside `ask`, after its last await: the stored record, the setting and the key, all read then.
-      const outcome = await ask(meetingId, updated, sending, REQUEST_LIMIT_MS, nowMs);
+      const outcome = await ask(meetingId, sending, REQUEST_LIMIT_MS, nowMs);
       if (outcome.kind === 'not-sent') {
         // Never left: the request's token is cleared through the normal path, with no failure and nothing counted.
         await deps.records.update(
@@ -423,7 +452,9 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
         const result = outcome;
         await deps.records.update(
           meetingId,
-          beatChange((r) => beatPatchOf(completeBeat(r, sending, result, nowMsOf(stored.meeting)))),
+          beatChange((r) =>
+            beatPatchOf(completeBeat(sentVia(r, result.via), sending, result, nowMsOf(stored.meeting))),
+          ),
         );
       }
       log('beat', before, await deps.records.get(meetingId), outcome, deps.now() - began);
@@ -477,7 +508,7 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
       const lines = coachLines(stored.meeting, stored.segments, Number.POSITIVE_INFINITY);
       const endMs = lines.reduce((end, l) => Math.max(end, l.endMs), 0);
       const callNow = Math.max(endMs, nowMsOf(stored.meeting));
-      const { settingOn, keyPresent } = await sendable((await deps.records.get(meetingId)) ?? { provider: 'openai' });
+      const { settingOn, keyPresent, chat } = await sendable();
       const mine = newToken();
       let request: BeatRequest | null = null;
       let why: UncheckedWhy | null = null;
@@ -491,7 +522,7 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
             why = uncheckedWhyOf(may.why);
             return null;
           }
-          const prepared = prepareBeat(r, {
+          const prepared = prepareBeat(addressed(r, chat), {
             meeting: stored.meeting,
             segments: stored.segments,
             notes: stored.notes,
@@ -504,7 +535,9 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
           });
           request = prepared.request;
           why = prepared.request ? null : uncheckedWhyOf(prepared.refusal);
-          return beatPatchOf(prepared.record);
+          return beatPatchOf(
+            prepared.request ? prepared.record : { ...prepared.record, provider: r.provider, model: r.model },
+          );
         }),
       );
 
@@ -514,7 +547,7 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
         const limit = (await deps.lastCheckLimitMs?.().catch(() => LAST_CHECK_LIMIT_MS)) ?? LAST_CHECK_LIMIT_MS;
         const record = (await deps.records.get(meetingId))!;
         const startedAt = deps.now();
-        const outcome = await ask(meetingId, record, last, limit, callNow);
+        const outcome = await ask(meetingId, last, limit, callNow);
         if (outcome.kind === 'not-sent') {
           why = uncheckedWhyOf(outcome.why);
         } else {
@@ -524,7 +557,7 @@ export function createCoachSession(deps: CoachSessionDeps): CoachSession {
             meetingId,
             beatChange((r) => {
               before = r.counts.readable;
-              const done = completeBeat(r, last, outcome, callNow);
+              const done = completeBeat(sentVia(r, outcome.via), last, outcome, callNow);
               after = done.counts.readable;
               return beatPatchOf(done);
             }),

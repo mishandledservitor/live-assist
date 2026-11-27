@@ -167,6 +167,7 @@ export default defineBackground(() => {
     },
     contexts: { get: async (id) => (await repos()).contexts.get(id) },
     coachSettings: async () => (await SettingsStore.fromChrome().getSettings()).coach,
+    chatProvider: async () => (await SettingsStore.fromChrome().getSettings()).chat.provider,
     credentials: {
       id: 'local-key',
       status: async (p) => (await chatCredentials()).status(p),

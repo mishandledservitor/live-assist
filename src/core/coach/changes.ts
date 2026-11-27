@@ -17,6 +17,9 @@ export const BEAT_FIELDS = [
   'consentOff',
   'turns',
   'inFlight',
+  // Where the latest request went (decision 130): the chat provider and Coach's model for it, read at every send.
+  'provider',
+  'model',
 ] as const;
 /**
  * A command's fields. `inFlight` is there only to be cleared: switching Coach off clears the request in flight in the same

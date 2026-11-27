@@ -15,6 +15,7 @@ import {
   type ChatProvider,
   type ChatRequest,
 } from '@/core/chat/provider';
+import type { ChatProviderId } from '@/core/chat/models';
 import type { Meeting, TranscriptSegment } from '@/core/transcript/model';
 import type { CoachStore } from '@/entrypoints/background/coach-record-queue';
 import type { MeetingContextRecord } from '@/core/chat/notes';
@@ -68,12 +69,12 @@ type Step =
   | { kind: 'crash' };
 
 /** A scripted coach provider: each request takes the next step; every request and its abort signal are kept. */
-export function scriptedProvider() {
+export function scriptedProvider(id: ChatProviderId = 'openai') {
   const requests: ChatRequest[] = [];
   const signals: AbortSignal[] = [];
   const steps: Step[] = [];
   const provider: ChatProvider = {
-    id: 'openai',
+    id,
     checkKey: () => Promise.resolve({ ok: true }),
     async *stream(request: ChatRequest, signal: AbortSignal): AsyncGenerator<ChatEvent> {
       requests.push(structuredClone(request));
@@ -156,12 +157,19 @@ export function memoryStore(): CoachStore & {
 
 export interface World {
   store: ReturnType<typeof memoryStore>;
+  /** The OpenAI fake (the one most tests watch). */
   provider: ReturnType<typeof scriptedProvider>;
+  /** One fake per provider: whatever the session reaches, it reaches through `credentials.providerFor`. */
+  providers: Record<ChatProviderId, ReturnType<typeof scriptedProvider>>;
+  /** The provider ids the session asked the key store for, in order (023 FR-018: only ever the chat provider). */
+  asked: string[];
   meeting: Meeting;
   segments: TranscriptSegment[];
   notes: { version: number; notes: { text: string } | null } | null;
-  /** Coach's setting and the key, as the test leaves them. */
-  settings: { enabled: boolean; keyPresent: boolean; provider: 'openai' | 'anthropic' };
+  /** Coach's setting, whether keys are saved and the chat provider (the one Coach sends to), as the test leaves them. */
+  settings: { enabled: boolean; keyPresent: boolean; provider: ChatProviderId };
+  /** Which providers have a key saved, when `keyPresent` is on. */
+  keys: Record<ChatProviderId, boolean>;
   running: boolean;
   /** The meeting clock in ms. */
   clock: { ms: number };
@@ -180,7 +188,8 @@ export const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0)
 
 export function world(over: { segments?: TranscriptSegment[]; clockMs?: number } = {}): World {
   const store = memoryStore();
-  const provider = scriptedProvider();
+  const provider = scriptedProvider('openai');
+  const providers = { openai: provider, anthropic: scriptedProvider('anthropic') };
   const clock = { ms: over.clockMs ?? 40_000 };
   const timersDue: { at: number; fn: () => void; id: number }[] = [];
   let timerId = 0;
@@ -188,6 +197,9 @@ export function world(over: { segments?: TranscriptSegment[]; clockMs?: number }
   const w: World = {
     store,
     provider,
+    providers,
+    asked: [],
+    keys: { openai: true, anthropic: true },
     meeting: {
       id: 'm1',
       startedAt: START,
@@ -233,8 +245,16 @@ export function world(over: { segments?: TranscriptSegment[]; clockMs?: number }
     },
     credentials: {
       id: 'local-key',
-      status: () => Promise.resolve(w.settings.keyPresent ? { configured: true, hint: '1234' } : { configured: false }),
-      providerFor: () => Promise.resolve(w.settings.keyPresent ? provider.provider : null),
+      status: (p) => {
+        w.asked.push(p);
+        return Promise.resolve(
+          w.settings.keyPresent && w.keys[p] ? { configured: true, hint: '1234' } : { configured: false },
+        );
+      },
+      providerFor: (p) => {
+        w.asked.push(p);
+        return Promise.resolve(w.settings.keyPresent && w.keys[p] ? providers[p].provider : null);
+      },
     },
     logger: {
       error: (...a) => void w.log.push(a),
@@ -275,7 +295,8 @@ export function coachSession(w: World, over: Partial<CoachSessionDeps> = {}) {
       listSegments: () => Promise.resolve(structuredClone(w.segments)),
     },
     contexts: { get: () => Promise.resolve(w.notes as unknown as MeetingContextRecord | undefined) },
-    coachSettings: () => Promise.resolve({ enabled: w.settings.enabled, provider: w.settings.provider }),
+    coachSettings: () => Promise.resolve({ enabled: w.settings.enabled }),
+    chatProvider: () => Promise.resolve(w.settings.provider),
     credentials: w.credentials,
     now: w.now,
     newToken: w.tokens,

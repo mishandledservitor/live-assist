@@ -30,15 +30,14 @@ export const DEFAULT_CHAT_SETTINGS: Readonly<ChatSettings> = Object.freeze({
 });
 
 /**
- * 023 FR-001, FR-002 (decision 116, a reading awaiting the owner): Coach's own switch and the provider that receives its
- * requests. No key and no model: a key is stored once per provider (FR-003) and Coach's model is fixed (FR-004).
+ * 023 FR-001 (decision 116): Coach's own switch. No provider (decision 130, owner 2026-11-27: Coach uses Ask's provider, the
+ * chat provider setting), no key (FR-003) and no model (FR-004).
  */
 export interface CoachSettings {
   enabled: boolean;
-  provider: ChatProviderId;
 }
 
-export const DEFAULT_COACH_SETTINGS: Readonly<CoachSettings> = Object.freeze({ enabled: false, provider: 'openai' });
+export const DEFAULT_COACH_SETTINGS: Readonly<CoachSettings> = Object.freeze({ enabled: false });
 
 export interface Settings {
   schemaVersion: 1;
@@ -117,12 +116,11 @@ export function parseSettings(raw: unknown): Settings {
   };
 }
 
-/** Field by field with defaults; only the two known fields survive, so nothing key-shaped can (023 FR-003). */
+/** Field by field with defaults; only the one known field survives, so nothing key-shaped can (023 FR-003). A stored `provider` from before decision 130 is read and dropped. */
 export function parseCoachSettings(raw: unknown): CoachSettings {
   const coach = isRecord(raw) ? raw : {};
   return {
     enabled: bool(coach.enabled, DEFAULT_COACH_SETTINGS.enabled),
-    provider: coach.provider === 'openai' || coach.provider === 'anthropic' ? coach.provider : 'openai',
   };
 }
 

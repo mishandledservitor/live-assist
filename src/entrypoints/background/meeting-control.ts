@@ -242,7 +242,8 @@ export function createMeetingControl(
     let plan: { checklist: StoredChecklist; timing: CoachBegin['timing'] } | null = null;
     if (coach) {
       const checklist = hooks.coach ? await hooks.coach.checklist().catch(() => null) : null;
-      const keyed = (await store.readChatKey(settings.coach.provider)) !== null;
+      // Decision 130: Coach has no provider of its own; it uses the chat provider.
+      const keyed = (await store.readChatKey(settings.chat.provider)) !== null;
       if (!hooks.coach || !settings.coach.enabled || !checklist || !keyed)
         return { ok: false, error: 'coach-unavailable' };
       plan = {
@@ -311,8 +312,8 @@ export function createMeetingControl(
             newRecord({
               meetingId,
               checklist: plan.checklist.checklist,
-              provider: settings.coach.provider,
-              model: coachDefaultModel(settings.coach.provider),
+              provider: settings.chat.provider,
+              model: coachDefaultModel(settings.chat.provider),
               confirmedAt: coach.confirmedAt,
             }),
           )
