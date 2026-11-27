@@ -98,8 +98,53 @@ async function openSettings() {
 
 const back = () => fireEvent.click(screen.getByRole('button', { name: 'Back' }));
 
+// 023 decision 131 (owner, 2026-11-27: "Both off by default"; amends 017 FR-001 and decision 103). The fake settings API
+// gives an install whose first run is done no stored Ask choice, so Ask is on, as the real parse reads such an install;
+// a new install gets the default, and its first-run setup stores the choice.
+describe('a new install: Ask and Coach both off (decision 131)', () => {
+  it('Settings shows both tick boxes unticked and nothing of the provider, and the main view has no Ask', async () => {
+    const f = fakeSettingsApi();
+    render(<App api={f.api} meetings={fakeMeetingApi().api} chat={fakeChatApi({}).api} coach={fakeCoachApi().api} />);
+    fireEvent.change(await screen.findByLabelText('Your name'), { target: { value: 'Alex' } });
+    fireEvent.change(screen.getByLabelText('ElevenLabs API key'), { target: { value: 'sk_test_fixture_app_1234' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check keys and save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(f.state.settings).toMatchObject({ askEnabled: false, coach: { enabled: false } });
+    expectNoAsk();
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    expect(settingsScreen().getByRole<HTMLInputElement>('checkbox', { name: ASK }).checked).toBe(false);
+    expect(
+      settingsScreen().getByRole<HTMLInputElement>('checkbox', { name: 'Follow a checklist during the call' }).checked,
+    ).toBe(false);
+    expect(settingsScreen().queryByRole('radiogroup', { name: 'Answers from' })).toBeNull();
+    expect(settingsScreen().queryByRole('combobox', { name: 'Model' })).toBeNull();
+    // No dead end: either switch can be turned on from here.
+    fireEvent.click(settingsScreen().getByRole('checkbox', { name: ASK }));
+    expect(f.api.saveSettings).toHaveBeenLastCalledWith({ askEnabled: true });
+    await settingsScreen().findByRole('radiogroup', { name: 'Answers from' });
+  });
+
+  it('a first run finished with a chat key leaves Ask on and Coach off', async () => {
+    const f = fakeSettingsApi();
+    render(<App api={f.api} meetings={fakeMeetingApi().api} chat={fakeChatApi({}).api} coach={fakeCoachApi().api} />);
+    fireEvent.change(await screen.findByLabelText('Your name'), { target: { value: 'Alex' } });
+    fireEvent.change(screen.getByLabelText('ElevenLabs API key'), { target: { value: 'sk_test_fixture_app_1234' } });
+    fireEvent.change(screen.getByLabelText('OpenAI API key'), { target: { value: 'test-fixture-chat-key' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check keys and save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(f.state.settings).toMatchObject({ askEnabled: true, coach: { enabled: false } });
+  });
+
+  it('an explicit stored choice is respected either way', () => {
+    for (const askEnabled of [true, false]) {
+      const f = fakeSettingsApi({ userName: 'Alex', firstRunComplete: true, askEnabled });
+      expect(f.state.settings.askEnabled).toBe(askEnabled);
+    }
+  });
+});
+
 describe('the Ask setting in Settings (017 FR-001, FR-003, FR-005)', () => {
-  it('is the first control under Questions, ticked by default', async () => {
+  it('is the first control under Questions, ticked for an install that finished setup before decision 131 and stored no choice', async () => {
     await open();
     await openSettings();
     const box = settingsScreen().getByRole<HTMLInputElement>('checkbox', { name: ASK });

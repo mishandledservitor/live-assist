@@ -54,7 +54,10 @@ export interface Settings {
   cleanTranscript: boolean;
   /** 002 FR-028 (design decision 61): leave Meet's captions visible while transcribing. Default off (hidden). */
   showMeetCaptions: boolean;
-  /** 017 FR-001 (design decision 103): Settings → Questions → Ask questions about the meeting. Default on. */
+  /**
+   * 017 FR-001 (decision 103, amended by decision 131): Settings → Questions → Ask questions about the meeting. Off on a new
+   * install; on for an install that stored settings before decision 131 and never stored a choice (see `parseSettings`).
+   */
   askEnabled: boolean;
   /** 023 FR-001: Settings → Coach. Off by default. */
   coach: CoachSettings;
@@ -71,7 +74,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   chat: DEFAULT_CHAT_SETTINGS,
   cleanTranscript: true,
   showMeetCaptions: false,
-  askEnabled: true,
+  askEnabled: false,
   coach: DEFAULT_COACH_SETTINGS,
 });
 
@@ -88,6 +91,15 @@ export function validateUserName(input: string): UserNameResult {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
+
+/**
+ * Ask's value for stored settings that hold no choice. Decision 103 made Ask on by default, and decision 131 (owner,
+ * 2026-11-27: "Both off by default") made it off for a new install; an install that already stored settings keeps what it
+ * had (the spec's author's ruling, overridable). The decision is taken here, at every read, from what is stored (settings
+ * object present without the field: on; nothing stored: off), so it needs no update event and survives a restarted worker.
+ * Every save writes the whole object, so the first save after this version stores the value that was read.
+ */
+export const ASK_ENABLED_WHEN_NOT_STORED = true;
 
 /** Reads whatever is stored, field by field, falling back to defaults; unknown fields are dropped. */
 export function parseSettings(raw: unknown): Settings {
@@ -111,7 +123,7 @@ export function parseSettings(raw: unknown): Settings {
     chat: parseChatSettings(raw.chat),
     cleanTranscript: bool(raw.cleanTranscript, d.cleanTranscript),
     showMeetCaptions: bool(raw.showMeetCaptions, d.showMeetCaptions),
-    askEnabled: bool(raw.askEnabled, d.askEnabled),
+    askEnabled: bool(raw.askEnabled, ASK_ENABLED_WHEN_NOT_STORED),
     coach: parseCoachSettings(raw.coach),
   };
 }

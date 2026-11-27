@@ -18,6 +18,33 @@ describe('SettingsStore', () => {
     expect(await store.getSettings()).toEqual(DEFAULT_SETTINGS);
   });
 
+  // 023 decision 131 (owner, 2026-11-27: "Both off by default"): Ask and Coach are off on a new install; an install with
+  // settings stored before this version and no Ask choice keeps Ask on. Nothing here depends on an update event.
+  it('a new install has Ask off and Coach off, and the first save stores the choice explicitly', async () => {
+    expect(await store.getSettings()).toMatchObject({ askEnabled: false, coach: { enabled: false } });
+    await store.saveSettings({ userName: 'Alex' });
+    expect(area.data.get(SETTINGS_KEY)).toMatchObject({ askEnabled: false, coach: { enabled: false } });
+    expect((await new SettingsStore(area).getSettings()).askEnabled).toBe(false);
+  });
+
+  it('an install with stored settings from before this version and no Ask field keeps Ask on, across worker restarts and saves', async () => {
+    area.data.set(SETTINGS_KEY, { schemaVersion: 1, userName: 'Alex', firstRunComplete: true, keyterms: [] });
+    expect((await store.getSettings()).askEnabled).toBe(true);
+    expect((await new SettingsStore(area).getSettings()).askEnabled).toBe(true); // a restarted worker
+    await store.saveSettings({ keyterms: ['Meet'] }); // any later save writes the value it read
+    expect(area.data.get(SETTINGS_KEY)).toMatchObject({ askEnabled: true });
+    expect((await new SettingsStore(area).getSettings()).askEnabled).toBe(true);
+    await store.saveSettings({ askEnabled: false });
+    expect((await new SettingsStore(area).getSettings()).askEnabled).toBe(false);
+  });
+
+  it('an explicit stored Ask choice is respected either way', async () => {
+    area.data.set(SETTINGS_KEY, { userName: 'Alex', askEnabled: false });
+    expect((await store.getSettings()).askEnabled).toBe(false);
+    area.data.set(SETTINGS_KEY, { userName: 'Alex', askEnabled: true });
+    expect((await store.getSettings()).askEnabled).toBe(true);
+  });
+
   it('round-trips settings and normalizes keyterms', async () => {
     await store.saveSettings({ userName: 'Alex', keyterms: ['Meet', 'meet', ' Scribe '], consentReminder: false });
     const fresh = new SettingsStore(area);

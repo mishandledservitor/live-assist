@@ -2,7 +2,13 @@
 import { vi } from 'vitest';
 import { isModelOf, type ChatProviderId } from '@/core/chat/models';
 import type { ChatKeyHintsReply, ValidateChatKeyReply, ValidateKeyResult } from '@/core/messaging/protocol';
-import { DEFAULT_SETTINGS, forgetMapping, rememberMapping, type Settings } from '@/core/settings/schema';
+import {
+  ASK_ENABLED_WHEN_NOT_STORED,
+  DEFAULT_SETTINGS,
+  forgetMapping,
+  rememberMapping,
+  type Settings,
+} from '@/core/settings/schema';
 import type { SettingsApi } from '@/entrypoints/sidepanel/settings-api';
 
 export function fakeSettingsApi(
@@ -12,8 +18,11 @@ export function fakeSettingsApi(
 ) {
   // An install whose first run is done has also done 003's chat step, unless a test passes its own `chat`.
   const chat = { ...DEFAULT_SETTINGS.chat, setupComplete: initial.firstRunComplete === true };
+  // Ask's default as the real parse gives it (decision 131): off for a new install; an install that finished setup before
+  // this version has stored settings with no Ask choice, so Ask is on, unless a test passes its own `askEnabled`.
+  const askEnabled = initial.firstRunComplete === true ? ASK_ENABLED_WHEN_NOT_STORED : DEFAULT_SETTINGS.askEnabled;
   const state = {
-    settings: { ...DEFAULT_SETTINGS, keyterms: [], speakerNameMappings: [], chat, ...initial } as Settings,
+    settings: { ...DEFAULT_SETTINGS, keyterms: [], speakerNameMappings: [], chat, askEnabled, ...initial } as Settings,
     keyHint,
     // An install that finished setup has a key for each provider unless a test says otherwise.
     chatKeyHints:

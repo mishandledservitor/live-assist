@@ -2,7 +2,7 @@
 
 Real-browser checks that automated tests cannot cover (constitution III). Not yet run: the steps below are for the owner, in the loaded extension. Automated coverage already in place:
 
-- `tests/unit/core/settings/settings.test.ts`: on by default, and on for stored settings from before 017.
+- `tests/unit/core/settings/settings.test.ts`: off for a new install and on for stored settings with no Ask field (amended by decision 131; before that, on by default).
 - `tests/unit/sidepanel/app-ask-off.test.tsx`: the tick box first under Questions; unticked, no provider, model, keys or retention text in Settings; no Ask or notes element on the main view with no meeting, a running meeting, a stopped meeting and after `Close transcript`; nothing asked and no chat or notes read from Start to Stop; off and on again in the open panel brings back earlier answers and notes; an answer still arriving is stopped, the waiting question is not sent and unsent text is dropped.
 - `tests/unit/sidepanel/setup-chat.test.tsx`, `app-setup-gating.test.tsx`: setup finished with the chat key empty leaves Ask off and checks only the ElevenLabs key; with a key, Ask stays on.
 - `tests/unit/copy/keep-strings.test.tsx` (K48) and `tests/unit/copy/copy-review.test.ts` (A13).

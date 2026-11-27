@@ -12,7 +12,7 @@
 
 ### Session 2026-10-22 (owner)
 
-- Q52: How does setup let a user finish without a chat key? → A: The chat key may be left empty. Finishing setup with it empty turns Ask off; entering one leaves Ask on, as today. The setup screen gets no new text (decision 102).
+- Q52: How does setup let a user finish without a chat key? → A: The chat key may be left empty. Finishing setup with it empty turns Ask off; entering one turns Ask on, as today (the first-run setup stores the choice either way). The setup screen gets no new text (decision 102).
 - Q53: The setting's label and place? → A: A tick box `Ask questions about the meeting`, the first line under the existing **Questions** heading in Settings. Unticking it hides the provider choice, the key field and the provider-retention text below it; the heading and the tick box stay (decision 103).
 
 ### Session 2026-10-22 (decided without the owner; each can be overruled)
@@ -21,7 +21,7 @@
 - Q: What happens to things already stored? → A: Nothing is deleted. A stored Claude or OpenAI key, the chosen provider and model, earlier questions and answers, and notes attached to meetings stay where they are. Turning Ask back on shows them again as before, with no key to re-enter.
 - Q: An answer is still arriving when Ask is turned off. → A: It is stopped as if its own `Stop` had been pressed (what arrived is kept with the meeting), and a question waiting behind it is not sent, the rule 014 uses for `Close transcript`: nothing keeps talking to the provider once Ask is off.
 - Q: Does turning Ask off apply at once? → A: Yes, to the open panel, the moment the box is unticked, like the other Settings toggles. It is remembered across panel openings and browser restarts. A panel open in a second window picks it up at its next opening (the panel reads settings once at open, as for every other setting).
-- Q: Default? → A: On, for existing and new users, so nothing changes for anyone who does not untick it.
+- Q: Default? → A: On, for existing and new users, so nothing changes for anyone who does not untick it. **Amended 2026-11-27 (023, decision 131; owner: "Both off by default"):** off for a new install; an install that stored settings before that change and never stored a choice keeps Ask on (the spec's author's ruling, open to the owner).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -69,7 +69,7 @@ A new user installs live-assist and only wants the live transcript. Setup lets t
 
 ### Functional Requirements
 
-- **FR-001**: Settings MUST offer one tick box, `Ask questions about the meeting`, as the first line under the **Questions** heading, that turns Ask on and off, on by default for every user (decision 103).
+- **FR-001**: Settings MUST offer one tick box, `Ask questions about the meeting`, as the first line under the **Questions** heading, that turns Ask on and off. Amended 2026-11-27 (decision 131): off by default for a new install; on for an install that stored settings before then and holds no choice (decision 103 gave it on for everyone).
 - **FR-002**: While Ask is off, the main view MUST NOT show the question box, `Ask`, `Stop`, the missing-key line, the model label, the conversation strip, citations, or the notes control for the next meeting or for the meeting shown. One exception: Coach (022) has its own switch in Settings, separate from Ask's (and no provider of its own: it uses the chat provider, decision 130), and while Coach is on it shows the notes control itself (design decision 116, 2026-11-26).
 - **FR-003**: While Ask is off, Settings MUST NOT show the provider choice, the chat key field or the provider-retention text under **Questions**; the **Questions** heading and the Ask tick box stay visible. One exception: while Coach's setting is on, Settings shows under **Questions** the chat provider choice, the chat key field and the provider-retention text, whatever Ask's setting, once and with the existing strings (design decisions 128, 130 and 131, 2026-11-26 and 2026-11-27; owner, 2026-11-27, "(a) Two switches, both off by default"). The model list stays with Ask.
 - **FR-004**: While Ask is off, the extension MUST NOT send anything to OpenAI or Anthropic, with one exception: Coach's requests for a meeting where the user ticked Coach and confirmed at Start (023 FR-012, FR-016), and the content-free check of a key saved in Coach's group (design decision 128, 2026-11-26).
@@ -82,7 +82,7 @@ A new user installs live-assist and only wants the live transcript. Setup lets t
 
 ### Key Entities
 
-- **Ask setting**: one on/off value stored with the other settings on this computer; default on.
+- **Ask setting**: one on/off value stored with the other settings on this computer; default off for a new install (decision 131), on for stored settings that hold no value (installs from before decision 131).
 
 ## Success Criteria *(mandatory)*
 
