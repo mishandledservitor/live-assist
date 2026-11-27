@@ -5,6 +5,9 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   LINE_TIMEOUT,
+  coachCall,
+  coachItem,
+  coachStrip,
   emulateMeetCaptionsButton,
   line,
   openMeetingTab,
@@ -12,7 +15,9 @@ import {
   openPanel,
   seedAskMeeting,
   seedSettings,
+  speakCoachCall,
   speakInMeet,
+  startWithCoach,
   statusDot,
 } from './helpers';
 
@@ -245,4 +250,41 @@ test('Notes: the menu, the paste dialog and the chips have no axe violations (00
   await dialog.getByRole('button', { name: 'Save notes' }).click();
   await expect(panel.getByRole('button', { name: 'Notes for the next meeting: Pasted notes' })).toBeVisible();
   await expectNoAxeViolationsInBothModes(panel, 'notes chips beside Start and in the Ask area');
+});
+
+// 023 T029 (SC-009): Coach's Settings group, the consent step (the reminder variant) and the strip with a slip showing, in
+// both colour schemes. The slip box is the strip's one alert: its text and background are checked for contrast by axe.
+test('Coach: the Settings group, the consent step and the strip with a slip have no axe violations', async ({
+  context,
+  extensionId,
+}) => {
+  test.setTimeout(120_000);
+  const { panel, meet } = await coachCall(context, extensionId, { scenario: 'slip' });
+  await panel.getByRole('button', { name: 'Settings' }).click();
+  await expect(panel.getByRole('region', { name: 'Settings' }).getByText('E2E checklist (invented)')).toBeVisible();
+  await expectNoAxeViolationsInBothModes(panel, 'Settings with Coach on and a checklist');
+  await panel.getByRole('region', { name: 'Settings' }).getByRole('button', { name: 'Back' }).click();
+
+  const main = panel.locator('.main-view');
+  await main.getByRole('checkbox', { name: 'Coach this call' }).check();
+  await expectNoAxeViolationsInBothModes(panel, 'idle with Coach this call ticked');
+  await main.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(panel.getByRole('alertdialog')).toBeVisible();
+  await expectNoAxeViolationsInBothModes(panel, 'the Coach consent step');
+  await panel.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(panel.getByRole('alertdialog')).toHaveCount(0);
+  await main.getByRole('checkbox', { name: 'Coach this call' }).check();
+
+  await startWithCoach(panel);
+  await expectNoAxeViolationsInBothModes(panel, 'the strip before any tick');
+  void speakCoachCall(meet);
+  await expect(coachStrip(panel).getByRole('alert')).toContainText("Don't say: A promise.", { timeout: 45_000 });
+  await expectNoAxeViolationsInBothModes(panel, 'the strip with a slip showing');
+  await expect(coachItem(panel, 'Introduce the call')).toBeVisible();
+
+  await panel.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(coachStrip(panel).getByRole('button', { name: 'Download coach record' })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expectNoAxeViolationsInBothModes(panel, 'the strip after Stop');
 });

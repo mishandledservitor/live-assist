@@ -93,6 +93,37 @@ describe('the e2e chat source and the coach', () => {
     await expect(drain(refused, { ...coachRequest, system: 'GROUNDING' })).rejects.toMatchObject({ kind: 'network' });
   });
 
+  it('the doubt scenario raises one doubt on the first line of the other party, and ticks nothing', async () => {
+    const area = new FakeStorageArea();
+    area.data.set('e2eCoachScenario', 'doubt');
+    const provider = (await source(area).providerFor('openai'))!;
+    const withOther: ChatRequest = {
+      ...coachRequest,
+      turns: [
+        {
+          role: 'user',
+          context: [
+            'Checklist:',
+            '- price (the host must say it): The price.',
+            '',
+            'The host is Dana. Lines so far:',
+            'L1 [00:00] Dana: The price is ten.',
+            'L2 [00:05] Pat: That is more than I expected.',
+          ].join('\n'),
+          question: 'Answer with the JSON object only.',
+        },
+      ],
+    };
+    const text = (await drain(provider, withOther))
+      .flatMap((e) => (typeof e === 'object' && e !== null && 'text' in e ? [String(e.text)] : []))
+      .join('');
+    expect(JSON.parse(text)).toMatchObject({
+      done: [],
+      slips: [],
+      risks: [{ text: 'They may think the price is high.', line: 'L2' }],
+    });
+  });
+
   it('records a coach request under its own keys, so Ask’s last-request key is never overwritten', async () => {
     const area = new FakeStorageArea();
     const chat = source(area);

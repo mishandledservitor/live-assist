@@ -4,7 +4,7 @@
 // loads.
 import type { ChatRequest } from '../../core/chat/provider';
 
-export const COACH_SCENARIOS = ['ticks', 'slip', 'unreadable', 'fail', 'refused', 'slow-first-byte'] as const;
+export const COACH_SCENARIOS = ['ticks', 'slip', 'doubt', 'unreadable', 'fail', 'refused', 'slow-first-byte'] as const;
 export type CoachScenario = (typeof COACH_SCENARIOS)[number];
 
 export const isCoachScenario = (v: unknown): v is CoachScenario => COACH_SCENARIOS.includes(v as CoachScenario);
@@ -36,7 +36,7 @@ function linesOf(context: string, hostName: string): ReadLine[] {
 }
 
 /** An answer for the scenario, as the model would write it. */
-export function coachAnswer(request: ChatRequest, scenario: 'ticks' | 'slip'): string {
+export function coachAnswer(request: ChatRequest, scenario: 'ticks' | 'slip' | 'doubt'): string {
   const { first, last, answers } = contexts(request);
   const hostName = /The host is (.+?)\. Lines so far:/.exec(first)?.[1] ?? '';
   const lines = linesOf(last, hostName);
@@ -46,6 +46,15 @@ export function coachAnswer(request: ChatRequest, scenario: 'ticks' | 'slip'): s
     risks: [],
     suggestion: null,
   };
+
+  if (scenario === 'doubt') {
+    // One doubt, on the first line of a named other party, raised once and then not again: a doubt the earlier answers hold.
+    const line = lines.find((l) => l.role === 'other');
+    const raised = answers.some((text) => text.includes('"risks":[{'));
+    return JSON.stringify(
+      line && !raised ? { ...empty, risks: [{ text: 'They may think the price is high.', line: line.ref }] } : empty,
+    );
+  }
 
   if (scenario === 'slip') {
     const entry = first

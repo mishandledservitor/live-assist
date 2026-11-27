@@ -63,7 +63,7 @@ export interface FixtureChatOptions {
   /** Pause before each delta, e.g. so an e2e test can press Stop mid-answer. */
   delayMs?: number;
   /**
-   * 023: what a coach request (recognised by its system text) is answered with: `ticks` (the default), `slip`,
+   * 023: what a coach request (recognised by its system text) is answered with: `ticks` (the default), `slip`, `doubt`,
    * `unreadable`, `fail`, `refused` or `slow-first-byte`. Ask's scenario never applies to a coach request, and this never
    * applies to Ask.
    */
@@ -110,7 +110,7 @@ export function createFixtureChatProvider(options: FixtureChatOptions): ChatProv
     const text =
       coachScenario === 'unreadable'
         ? 'I could not decide.'
-        : coachAnswer(request, coachScenario === 'slip' ? 'slip' : 'ticks');
+        : coachAnswer(request, coachScenario === 'slip' || coachScenario === 'doubt' ? coachScenario : 'ticks');
     yield { type: 'text', text };
     yield { type: 'done', finish: 'complete', usage: { ...FIXTURE_USAGE } };
   }

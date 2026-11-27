@@ -3,6 +3,8 @@
 
 .coach-strip {
   flex: 0 1 auto;
+  /* The 40% is of the strip's whole box: with content-box the padding and border made it 243.6 px of a 600 px panel (SC-009). */
+  box-sizing: border-box;
   max-height: 40%;
   overflow-x: hidden;
   overflow-y: auto;

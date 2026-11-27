@@ -7,6 +7,7 @@ import { FakeTranscriptionProvider } from '../../providers/transcription/fake/fi
 import { parseFixture } from '../../providers/transcription/fixture';
 import authScript from '../../../tests/fixtures/elevenlabs/auth-error.jsonl?raw';
 import dropScript from '../../../tests/fixtures/elevenlabs/drop-mid-partial.jsonl?raw';
+import holdScript from '../../../tests/fixtures/elevenlabs/coach-hold.jsonl?raw';
 import happyScript from '../../../tests/fixtures/elevenlabs/happy-path.jsonl?raw';
 import mixedScript from '../../../tests/fixtures/elevenlabs/mixed-happy-path.jsonl?raw';
 import namesScript from '../../../tests/fixtures/elevenlabs/meet-names.jsonl?raw';
@@ -19,6 +20,8 @@ const FIRST: Record<string, string> = {
   'auth-error': authScript,
   /** 002 tests/e2e/meet.spec.ts: one remote line, then ten seconds later one of the user's. */
   names: namesScript,
+  /** 023 tests/e2e/coach.spec.ts: the host asks the transcript question, then the other party says no. */
+  'coach-hold': holdScript,
 };
 
 export function e2eProvider(scenario: string): TranscriptionProvider {

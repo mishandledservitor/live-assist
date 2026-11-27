@@ -27,11 +27,11 @@ export interface SeedOptions {
    * 3 writes the database as it was before 013: no `captionTurns` store (caption turns cannot be seeded then). The
    * panel upgrades it when it opens it.
    */
-  dbVersion?: 3 | 4;
+  dbVersion?: 3 | 4 | 5;
 }
 
 /**
- * Writes settings that are ready to start and the given meetings into IndexedDB `live-assist` (version 4 since 013),
+ * Writes settings that are ready to start and the given meetings into IndexedDB `live-assist` (version 5 since 023),
  * with the same upgrade as src/storage/db.ts, then reloads the panel with the most recent one on its main view (014).
  */
 export async function seedStoredMeetings(
@@ -66,7 +66,7 @@ export async function seedStoredMeetings(
           req.onerror = () => reject(new Error(String(req.error)));
         });
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        // Same version and upgrade as src/storage/db.ts (v4 since 013), so the panel opens it without a VersionError.
+        // Same version and upgrade as src/storage/db.ts (v5 since 023), so the panel opens it without a VersionError.
         const req = indexedDB.open('live-assist', dbVersion);
         req.onupgradeneeded = (event) => {
           if (event.oldVersion < 1) {
@@ -84,12 +84,16 @@ export async function seedStoredMeetings(
           if (event.oldVersion < 3) req.result.createObjectStore('meetingContexts', { keyPath: 'meetingId' });
           if (dbVersion >= 4 && event.oldVersion < 4)
             req.result.createObjectStore('captionTurns', { keyPath: ['meetingId', 'seq'] });
+          // 023: a meeting's coach record.
+          if (dbVersion >= 5 && event.oldVersion < 5)
+            req.result.createObjectStore('coachRecords', { keyPath: 'meetingId' });
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(new Error(String(req.error)));
       });
       const stores = ['meetings', 'segments', 'chatTurns', 'meetingContexts'];
       if (db.objectStoreNames.contains('captionTurns')) stores.push('captionTurns');
+      if (db.objectStoreNames.contains('coachRecords')) stores.push('coachRecords');
       const tx = db.transaction(stores, 'readwrite');
       if (!keep) for (const store of stores) tx.objectStore(store).clear();
       for (const m of meetings) {
@@ -109,7 +113,7 @@ export async function seedStoredMeetings(
       meetings: [...meetings],
       keep: options.keep ?? false,
       scenario: options.scenario ?? '',
-      dbVersion: options.dbVersion ?? 4,
+      dbVersion: options.dbVersion ?? 5,
     },
   );
   // 014: the most recent seeded meeting is on the main view, as in a panel that stayed open across its Stop.

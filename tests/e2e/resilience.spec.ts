@@ -2,8 +2,21 @@
 // the (one) session mid-utterance, to hit the session time limit, and to reject the key. Drops and limits reconnect by
 // themselves and the transcript continues without duplicates; an auth error stops the meeting with a plain reason.
 import type { Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures';
-import { LINE_TIMEOUT, line, openMeetingTab, openPanel, seedSettings, statusDot, statusProblems } from './helpers';
+import {
+  LINE_TIMEOUT,
+  coachCall,
+  coachStrip,
+  line,
+  openMeetingTab,
+  openPanel,
+  seedSettings,
+  speakCoachCall,
+  startWithCoach,
+  statusDot,
+  statusProblems,
+} from './helpers';
 
 /** Records every transcription status the panel shows from now on; the reconnecting state can be brief. */
 async function recordTranscriptionStates(panel: Page): Promise<() => Promise<string[]>> {
@@ -75,4 +88,60 @@ test('an auth error stops the meeting and says why, keeping the transcript', asy
   await expect(statusDot(panel, 'Capture')).toHaveAttribute('title', /^Capture: Failed/);
   // The meeting is over: Start is offered again.
   await expect(panel.getByRole('button', { name: 'Start' })).toBeVisible({ timeout: LINE_TIMEOUT });
+});
+
+// 023 T029 (SC-006, SC-011, FR-046, FR-058): Coach's failures never cost a transcript line, and a pattern that is too slow is
+// switched off for the meeting while lines keep arriving and Stop answers at once.
+test('Coach: a chat provider that fails pauses the strip and every transcript line is still stored', async ({
+  context,
+  extensionId,
+}) => {
+  test.setTimeout(90_000);
+  const { panel, meet } = await coachCall(context, extensionId, { scenario: 'fail' });
+  await startWithCoach(panel);
+  void speakCoachCall(meet);
+  await expect(coachStrip(panel)).toContainText("Coach paused: couldn't reach OpenAI. Trying again.", {
+    timeout: 30_000,
+  });
+  await expect(line(panel, 'Emma speaks first.')).toBeVisible({ timeout: 30_000 });
+  await expect(line(panel, 'This is me speaking.')).toBeVisible({ timeout: 30_000 });
+  await panel.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+
+  // Both lines are in the stored transcript, whatever the coach did.
+  const [download] = await Promise.all([
+    panel.waitForEvent('download'),
+    panel.getByRole('button', { name: 'Download transcript' }).click(),
+  ]);
+  const body = await readFile(await download.path(), 'utf8');
+  expect(body).toContain('Emma speaks first.');
+  expect(body).toContain('This is me speaking.');
+});
+
+test('Coach: a slow pattern forced past import is switched off for the meeting, lines keep arriving and Stop answers at once', async ({
+  context,
+  extensionId,
+}) => {
+  test.setTimeout(90_000);
+  const { panel, meet } = await coachCall(context, extensionId);
+  // The import refuses such a file (coach.spec.ts); written straight into storage it reaches the matcher, whose own limit
+  // is the last defence. The limit is 300 ms in this test (e2e builds only).
+  await panel.evaluate(async () => {
+    const { coachChecklist } = await chrome.storage.local.get<{
+      coachChecklist: { checklist: { neverSay: unknown[] } };
+    }>('coachChecklist');
+    coachChecklist.checklist.neverSay = [
+      { id: 'backtracks', label: 'Backtracks', correct: null, kind: 'pattern', pattern: '(((\\w|\\s)+)+)+$' },
+    ];
+    await chrome.storage.local.set({ coachChecklist, e2eCoachMatchLimitMs: 300 });
+  });
+  await startWithCoach(panel);
+  void speakCoachCall(meet);
+  await expect(coachStrip(panel)).toContainText('No longer checking: Backtracks.', { timeout: 45_000 });
+  await expect(line(panel, 'Emma speaks first.')).toBeVisible({ timeout: 30_000 });
+  await expect(line(panel, 'This is me speaking.')).toBeVisible({ timeout: 30_000 });
+  const stopped = Date.now();
+  await panel.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'Start', exact: true })).toBeVisible({ timeout: 5000 });
+  expect(Date.now() - stopped).toBeLessThan(5000);
 });
