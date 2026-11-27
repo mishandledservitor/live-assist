@@ -4,6 +4,14 @@ What changes in live-assist from one release to the next, for people who use it.
 
 ## [Unreleased]
 
+### Added
+
+- **Coach**, off until you turn it on in Settings: on a Google Meet call you tick **Coach this call**, confirm at Start that you asked and they agreed, and a strip above the transcript follows the checklist you imported (a JSON file): points ticked as they are covered, a warning when a never-say line is spoken, doubts to deal with, and one suggestion. It sends the settled lines and your notes to the chat provider you chose, a request about every 15 seconds, at most 360 answers a meeting; the last lines are checked once when you press Stop. After the call you can download the coach record as a file of its own, and deleting the meeting deletes it. Meet only.
+
+### Changed
+
+- **Ask is off on a new install**, like Coach: both switches start unticked, and setup still turns Ask on when you enter a chat key. An install that already has settings and never chose keeps Ask on.
+
 ## [1.3.1] - 2026-11-16
 
 ### Fixed
