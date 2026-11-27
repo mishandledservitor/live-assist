@@ -8,7 +8,6 @@ Every string here is a working label. Each goes through the copy review before i
 |---|---|
 | Settings screen | one group, `Coach`, after `Questions` |
 | Main view, before Start | a tick box beside the notes control; one line when the tab is not a Meet call |
-| The consent step at Start | one dialog with the provider named and a confirmation box, whenever Coach is ticked |
 | Main view, status line | one dot, `Coach` |
 | Main view, between the status line and the transcript | the strip |
 | Transcripts screen, single-meeting view | one secondary button, `Download coach record` |
@@ -49,17 +48,9 @@ While M1 is ticked the notes control is shown even with Ask off.
 
 A Start the service worker refuses with `coach-unavailable` does not say what is missing. The panel first reads the checklist and the key status again; if it then knows, it shows S9 or S10; if it still cannot tell, it shows the general Start-failure text the app already uses for an offscreen failure (`Transcription couldn't start because the audio capture failed. Press Start to try again; if it keeps failing, reload live-assist in chrome://extensions.`). No new string (owner's ruling, 2026-11-27).
 
-## The consent step at Start, with Coach ticked
+## Start with Coach ticked (C1 to C3 withdrawn)
 
-Shown whenever `Coach this call` is ticked, whatever the reminder setting: the reminder setting is left to the user (owner, 2026-11-27, decision 132). With Coach ticked this is the one dialog Start shows, in place of the ordinary reminder, not before or after it. Same dialog element as today (`role="alertdialog"`).
-
-| Id | String |
-|---|---|
-| C1 | `Ask everyone in the meeting before you start: the call is transcribed and read by AI. Their voices are sent to ElevenLabs. During the call the transcript and your notes are sent to {provider}. The transcript is kept on this computer.` |
-| C2 | `I asked, and they agreed` (tick box). This is the user's own statement: the extension did not hear it, and every place that reports it says who confirmed (the record file's fourth line). |
-| C3 | `Start` (disabled until C2 is ticked), `Cancel` |
-
-Without Coach the reminder is unchanged and follows the setting.
+Coach adds no dialog, tick box or string at Start (owner, 2026-11-27, "(a) Follow my setting exactly", decision 133; supersedes the consent step of decision 132). With the reminder setting off, Start asks nothing. With it on, Start shows the ordinary reminder (K1, `role="alertdialog"`, name `Consent reminder`) once, exactly as for a meeting without Coach, and nothing of Coach is in it. The strings that were C1 (the provider-naming sentence), C2 (`I asked, and they agreed`) and C3 (the disabled Start) are deleted strings: they must not appear in `src/`.
 
 ## Status line
 

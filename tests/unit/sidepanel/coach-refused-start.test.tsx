@@ -1,7 +1,7 @@
 // 023 (contracts/coach-ui.md S9, S10; owner's ruling 2026-11-27): when the service worker refuses Start with
 // `coach-unavailable` it does not say what is missing, so the panel reads the checklist and the key status again, then
 // says S9 or S10 if it now knows and the general Start-failure text if it still cannot tell.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/entrypoints/sidepanel/App';
 import { startErrorMessage } from '@/entrypoints/sidepanel/start-messages';
@@ -34,9 +34,6 @@ async function refusedStart(stored: { key: boolean; checklist: boolean }) {
   if (!stored.checklist) await coach.api.removeChecklist();
   fireEvent.click(box);
   fireEvent.click(screen.getByRole('button', { name: 'Start' }));
-  const dialog = await screen.findByRole('alertdialog');
-  fireEvent.click(within(dialog).getByRole('checkbox', { name: 'I asked, and they agreed' }));
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Start' }));
   return (await screen.findByRole('alert')).textContent;
 }
 

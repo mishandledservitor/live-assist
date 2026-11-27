@@ -571,6 +571,16 @@
       ]
     },
     {
+      "id": "W2",
+      "enabled": true,
+      "$comment": "023 C1 and C2, withdrawn by design decision 133 (2026-11-27): Coach has no consent step of its own",
+      "absent": [
+        "I asked, and they agreed",
+        "and your notes are sent to"
+      ],
+      "present": []
+    },
+    {
       "id": "A10",
       "enabled": true,
       "$comment": "003 FR-003a, FR-018a (design decision 80, copy review K45): the waiting mark's name, the no-answer text, and ask-ui Delete / never add of 2026-10-13",
@@ -882,11 +892,6 @@
         "during the call.",
         "Coach this call",
         "Coach works on Google Meet calls only.",
-        "Ask everyone in the meeting before you start: the call is transcribed and read by AI. Their voices are sent to ElevenLabs. During the call the transcript and your notes are sent to",
-        ". The transcript is kept on this computer.",
-        "I asked, and they agreed",
-        "Start",
-        "Cancel",
         "on, sending to",
         "paused",
         "waiting for the end of the call",

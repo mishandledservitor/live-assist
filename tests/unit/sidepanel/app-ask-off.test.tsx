@@ -328,8 +328,8 @@ describe('Coach on with Ask off: Settings (023 T021)', () => {
   });
 });
 
-// 023 T023 (FR-008 to FR-013; decisions 131, 132): with Ask off and Coach on the panel offers `Coach this call`, shows
-// the notes control while it is ticked, asks for the consent step whatever the reminder setting, starts with Coach, and
+// 023 T023 (FR-008 to FR-013; decisions 131, 133): with Ask off and Coach on the panel offers `Coach this call`, shows
+// the notes control while it is ticked, asks only what the reminder setting asks (decision 133), starts with Coach, and
 // shows no element of Ask and asks the chat nothing.
 describe('Coach on with Ask off: the main view and Start (023 T023)', () => {
   const MEET_URL = 'https://meet.google.com/abc-defg-hij';
@@ -377,21 +377,7 @@ describe('Coach on with Ask off: the main view and Start (023 T023)', () => {
     await waitFor(() => expect(onMain().queryByRole('button', { name: 'Add notes for the next meeting' })).toBeNull());
   });
 
-  it('with the reminder setting off, Start shows the consent step and no reminder; nothing starts until it is confirmed', async () => {
-    const { meetings } = await coachPanel({ consentReminder: false });
-    await waitFor(() => expect(box()).not.toBeNull());
-    fireEvent.click(box()!);
-    fireEvent.click(onMain().getByRole('button', { name: 'Start' }));
-    const step = await screen.findByRole('alertdialog');
-    expect(step.textContent).toContain('During the call the transcript and your notes are sent to OpenAI.');
-    expect(screen.queryByText(/Tell everyone in the meeting that it is being transcribed/)).toBeNull();
-    expect(meetings.api.start).not.toHaveBeenCalled();
-    fireEvent.click(within(step).getByRole('button', { name: 'Cancel' }));
-    expect(meetings.api.start).not.toHaveBeenCalled();
-  });
-
-  it('confirming starts the meeting with Coach, Coach reads its record at once, and no Ask request is made', async () => {
-    // The record exists once the service worker has started the meeting; the panel reads it by the id Start returned.
+  it('with the reminder setting off, Start asks nothing and starts with Coach', async () => {
     const started = storedMeeting({ id: 'm-new', endedAt: null, endReason: null });
     const transcripts = fakeTranscriptsApi([{ meeting: started, segments: [], coach: storedCoachRecord('m-new') }]);
     const { meetings, coach, chat } = await coachPanel({ consentReminder: false }, { transcripts: transcripts.api });
@@ -399,9 +385,7 @@ describe('Coach on with Ask off: the main view and Start (023 T023)', () => {
     await waitFor(() => expect(box()).not.toBeNull());
     fireEvent.click(box()!);
     fireEvent.click(onMain().getByRole('button', { name: 'Start' }));
-    const step = await screen.findByRole('alertdialog');
-    fireEvent.click(within(step).getByRole('checkbox', { name: 'I asked, and they agreed' }));
-    fireEvent.click(within(step).getByRole('button', { name: 'Start' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     await waitFor(() => expect(meetings.api.start).toHaveBeenCalledTimes(1));
     const [language, coachArg] = meetings.api.start.mock.calls[0]!;
     expect(language).toEqual({ kind: 'auto' });
@@ -413,7 +397,27 @@ describe('Coach on with Ask off: the main view and Start (023 T023)', () => {
     expectNoAskArea();
   });
 
-  it('with the box unticked Start is as before: no step, and the call carries no Coach', async () => {
+  it('with the reminder setting on, Start shows the ordinary reminder once; acknowledging it starts with Coach, Cancel starts nothing', async () => {
+    const { meetings } = await coachPanel({ consentReminder: true });
+    await waitFor(() => expect(box()).not.toBeNull());
+    fireEvent.click(box()!);
+    fireEvent.click(onMain().getByRole('button', { name: 'Start' }));
+    const reminder = await screen.findByRole('alertdialog', { name: 'Consent reminder' });
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    expect(reminder.textContent).toContain('Tell everyone in the meeting that it is being transcribed');
+    expect(within(reminder).queryByRole('checkbox')).toBeNull();
+    expect(meetings.api.start).not.toHaveBeenCalled();
+    fireEvent.click(within(reminder).getByRole('button', { name: 'Cancel' }));
+    expect(meetings.api.start).not.toHaveBeenCalled();
+    fireEvent.click(onMain().getByRole('button', { name: 'Start' }));
+    fireEvent.click(await screen.findByRole('button', { name: "I've told them — start" }));
+    await waitFor(() => expect(meetings.api.start).toHaveBeenCalledTimes(1));
+    const [, coachArg] = meetings.api.start.mock.calls[0]!;
+    expect(coachArg?.confirmedAt).toBeGreaterThan(0);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('with the box unticked Start is as before: no dialog, and the call carries no Coach', async () => {
     const { meetings } = await coachPanel({ consentReminder: false });
     await waitFor(() => expect(box()).not.toBeNull());
     fireEvent.click(onMain().getByRole('button', { name: 'Start' }));

@@ -24,7 +24,7 @@ export interface LivePoster {
 
 export interface MeetingApi {
   /**
-   * Starts transcribing the tab this panel belongs to. `coach` is the user's confirmation at Start (023 FR-011, FR-012):
+   * Starts transcribing the tab this panel belongs to. `coach` is that Coach was ticked, with the moment Start went ahead (023 FR-011, FR-012, decision 133):
    * absent for a meeting without Coach, which then sends nothing of Coach.
    */
   start(language: LanguageMode, coach?: { confirmedAt: number }): Promise<StartResult>;

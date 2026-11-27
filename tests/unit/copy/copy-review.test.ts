@@ -72,8 +72,8 @@ describe('copy review (copy-review.md)', () => {
     // 006 D1-D12, R1-R29; 003 A1-A7; 008 A8-A9 (K41, R30-R31); 013 W1 (C2 withdrawn, decision 79); 003 A10 (K45,
     // decision 80); 014 A11 (K46, decisions 91, 92); 016 A12 (K47, decisions 93-99); 017 A13 (K48, decisions 102,
     // 103); 018 D13-D16, R32-R35, A14 (K49, decisions 105, 106); 018 D17-D20, R36-R39 (decisions 108, 109); 020 A15
-    // (K50, decisions 111, 112); 023 A16 (K51, FR-053)
-    expect(fixture.entries).toHaveLength(74);
+    // (K50, decisions 111, 112); 023 A16 (K51, FR-053); 023 W2 (decision 133)
+    expect(fixture.entries).toHaveLength(75);
   });
 
   for (const entry of fixture.entries.filter((e) => e.enabled && !e.dom)) {
@@ -98,27 +98,11 @@ describe('Coach copy review (K51, A16; contracts/coach-ui.md)', () => {
 
   it('reads the contract: its tables hold the strings S1 to A5', () => {
     const ids = new Set(contractStrings(ROOT).map((s) => s.id));
-    for (const id of [
-      'S1',
-      'S2',
-      'S6',
-      'S10',
-      'S11',
-      'M1',
-      'M2',
-      'C1',
-      'C2',
-      'T3',
-      'T6',
-      'T13',
-      'P1',
-      'P6b',
-      'P9',
-      'A3',
-      'A5',
-    ])
+    for (const id of ['S1', 'S2', 'S6', 'S10', 'S11', 'M1', 'M2', 'T3', 'T6', 'T13', 'P1', 'P6b', 'P9', 'A3', 'A5'])
       expect(ids.has(id), id).toBe(true);
     expect(ids.has('S3')).toBe(false);
+    // Decision 133: Coach has no consent step of its own.
+    for (const id of ['C1', 'C2', 'C3']) expect(ids.has(id), id).toBe(false);
   });
 
   it('records K51 in the copy review, with every string of the contract', () => {

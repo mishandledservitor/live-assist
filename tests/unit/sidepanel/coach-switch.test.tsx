@@ -1,5 +1,5 @@
-// 023 T023 (FR-008 to FR-013; contracts/coach-ui.md M1, M2, C1 to C3; research R16, T035; decisions 131, 132): the
-// `Coach this call` tick box before Start, the consent step Start shows whenever it is ticked, and what is passed on.
+// 023 T023 (FR-008 to FR-013; contracts/coach-ui.md M1, M2; research R16, T035; decisions 131, 133): the
+// `Coach this call` tick box before Start, what Start asks (the reminder setting's own reminder, nothing of Coach's), and what is passed on.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StartResult } from '@/core/messaging/protocol';
@@ -44,10 +44,9 @@ const box = () => screen.queryByRole<HTMLInputElement>('checkbox', { name: 'Coac
 const dialog = () => screen.queryByRole('alertdialog');
 const pressStart = () => fireEvent.click(screen.getByRole('button', { name: 'Start' }));
 const M2 = 'Coach works on Google Meet calls only.';
-/** The consent step's own tick box and Start. */
-const confirmBox = () =>
-  within(dialog()!).getByRole<HTMLInputElement>('checkbox', { name: 'I asked, and they agreed' });
-const confirmStart = () => within(dialog()!).getByRole<HTMLButtonElement>('button', { name: 'Start' });
+const K1 = /Tell everyone in the meeting that it is being transcribed/;
+/** The ordinary reminder's acknowledge button. */
+const acknowledge = () => within(dialog()!).getByRole('button', { name: "I've told them — start" });
 
 describe('CoachSwitch (M1)', () => {
   it('is a tick box named `Coach this call`', () => {
@@ -128,53 +127,49 @@ describe('before Start (FR-008, M1, M2)', () => {
   });
 });
 
-describe('the consent step at Start (FR-011, FR-012, decision 132)', () => {
-  it('shows with the reminder setting off, and no ordinary reminder with it', () => {
-    setup({ consentReminder: false });
+// Decision 133 (owner 2026-11-27, "(a) Follow my setting exactly"): Coach has no consent step of its own. Start shows
+// the ordinary reminder when the setting is on, once, and nothing when it is off; `confirmedAt` is when Start went ahead.
+describe('Start with Coach follows the reminder setting (FR-011, FR-012, decision 133)', () => {
+  it('with the reminder setting off and Coach ticked, Start asks nothing and starts with Coach and the time', async () => {
+    const { api, onChanged, onStarted } = setup({ consentReminder: false });
     fireEvent.click(box()!);
     pressStart();
-    expect(dialog()).not.toBeNull();
-    expect(dialog()!.textContent).toContain('During the call the transcript and your notes are sent to OpenAI.');
-    expect(screen.queryByText(/Tell everyone in the meeting that it is being transcribed/)).toBeNull();
-  });
-
-  it('with the reminder setting on it is the one dialog, not the reminder and then the step', () => {
-    setup({ consentReminder: true });
-    fireEvent.click(box()!);
-    pressStart();
-    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
-    expect(screen.queryByText(/Tell everyone in the meeting that it is being transcribed/)).toBeNull();
-  });
-
-  it('names the chat provider (Anthropic as well as OpenAI)', () => {
-    setup({ coach: { ...MEET, provider: 'anthropic' } });
-    fireEvent.click(box()!);
-    pressStart();
-    expect(dialog()!.textContent).toContain('your notes are sent to Anthropic.');
-  });
-
-  it('starts nothing until the confirmation is ticked and Start in the step is pressed; then starts with Coach and the time', async () => {
-    const { api, onChanged, onStarted } = setup();
-    fireEvent.click(box()!);
-    pressStart();
-    expect(api.start).not.toHaveBeenCalled();
-    expect(confirmStart().disabled).toBe(true);
-    fireEvent.click(confirmStart());
-    expect(api.start).not.toHaveBeenCalled();
-    fireEvent.click(confirmBox());
-    fireEvent.click(confirmStart());
+    expect(dialog()).toBeNull();
     await waitFor(() => expect(api.start).toHaveBeenCalledTimes(1));
     expect(api.start).toHaveBeenCalledWith({ kind: 'auto' }, { confirmedAt: NOW });
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(onStarted).toHaveBeenCalledWith('m9');
+  });
+
+  it('with the reminder setting on and Coach ticked, the ordinary reminder shows once, with nothing coach-specific', () => {
+    const { api } = setup({ consentReminder: true });
+    fireEvent.click(box()!);
+    pressStart();
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    expect(dialog()!.getAttribute('aria-label')).toBe('Consent reminder');
+    expect(dialog()!.textContent).toMatch(K1);
+    expect(within(dialog()!).queryByRole('checkbox')).toBeNull();
+    expect(dialog()!.textContent).not.toMatch(/OpenAI|Anthropic|notes are sent|I asked/);
+    expect(api.start).not.toHaveBeenCalled();
+  });
+
+  it('acknowledging the ordinary reminder starts once, with Coach and the moment Start went ahead', async () => {
+    let clock = 1;
+    const { api, onStarted } = setup({ consentReminder: true, now: () => clock++ });
+    fireEvent.click(box()!);
+    pressStart();
+    clock = NOW;
+    fireEvent.click(acknowledge());
+    await waitFor(() => expect(api.start).toHaveBeenCalledTimes(1));
+    expect(api.start).toHaveBeenCalledWith({ kind: 'auto' }, { confirmedAt: NOW });
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith('m9'));
     expect(dialog()).toBeNull();
   });
 
-  it('Cancel, and Escape, start nothing and leave no coach in a later start without the box', async () => {
-    const { api } = setup();
+  it('Cancel, and Escape, on the reminder start nothing', async () => {
+    const { api } = setup({ consentReminder: true });
     fireEvent.click(box()!);
     pressStart();
-    fireEvent.click(confirmBox());
     fireEvent.click(within(dialog()!).getByRole('button', { name: 'Cancel' }));
     expect(dialog()).toBeNull();
     pressStart();
@@ -182,23 +177,21 @@ describe('the consent step at Start (FR-011, FR-012, decision 132)', () => {
     expect(dialog()).toBeNull();
     await Promise.resolve();
     expect(api.start).not.toHaveBeenCalled();
-    // The confirmation does not carry over: the box is still ticked and the step asks again, unticked.
-    pressStart();
-    expect(confirmBox().checked).toBe(false);
-    expect(confirmStart().disabled).toBe(true);
   });
 
-  it('Start without the box ticked is as before: no step with the reminder off, the reminder with it on; start has no Coach', async () => {
+  it('Start without the box ticked is as before: nothing with the reminder off, the reminder with it on; start has no Coach', async () => {
     const { api } = setup({ consentReminder: false });
     pressStart();
     expect(dialog()).toBeNull();
     await waitFor(() => expect(api.start).toHaveBeenCalledWith({ kind: 'auto' }));
     expect(api.start.mock.calls[0]).toHaveLength(1);
     cleanup();
-    setup({ consentReminder: true });
+    const on = setup({ consentReminder: true });
     pressStart();
-    expect(dialog()!.textContent).toContain('Tell everyone in the meeting that it is being transcribed');
-    expect(within(dialog()!).queryByRole('checkbox')).toBeNull();
+    expect(dialog()!.textContent).toMatch(K1);
+    fireEvent.click(acknowledge());
+    await waitFor(() => expect(on.api.start).toHaveBeenCalledTimes(1));
+    expect(on.api.start.mock.calls[0]).toHaveLength(1);
   });
 
   it('the language chosen goes with it', async () => {
@@ -206,13 +199,11 @@ describe('the consent step at Start (FR-011, FR-012, decision 132)', () => {
     fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'eng' } });
     fireEvent.click(box()!);
     pressStart();
-    fireEvent.click(confirmBox());
-    fireEvent.click(confirmStart());
     await waitFor(() => expect(api.start).toHaveBeenCalledWith({ kind: 'fixed', code: 'eng' }, { confirmedAt: NOW }));
   });
 
   it('is cancelled when the panel leaves the main view', () => {
-    const { view, all } = setup();
+    const { view, all } = setup({ consentReminder: true });
     fireEvent.click(box()!);
     pressStart();
     expect(dialog()).not.toBeNull();
@@ -225,10 +216,8 @@ describe('a refused Start (contracts/coach-messages.md; M2, S9, S10)', () => {
   async function refused(error: 'coach-not-meet' | 'coach-unavailable', props: Partial<StartControlsProps> = {}) {
     const f = setup(props, { ok: false, error });
     fireEvent.click(box()!);
-    pressStart();
-    fireEvent.click(confirmBox());
     await act(() => {
-      fireEvent.click(confirmStart());
+      pressStart();
       return Promise.resolve();
     });
     return f;

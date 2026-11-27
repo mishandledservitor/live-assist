@@ -1007,11 +1007,6 @@ describe('Keep strings: captions download (K44, 013)', () => {
         'Cancel',
         'Consent reminder',
         'Escape',
-        // 023's consent step (contracts/coach-ui.md C1 to C3, decision 132); T028 records them in the copy review with K51.
-        'Ask everyone in the meeting before you start: the call is transcribed and read by AI. Their voices are sent to ElevenLabs. During the call the transcript and your notes are sent to ',
-        '. The transcript is kept on this computer.',
-        'I asked, and they agreed',
-        'Start',
       ],
       'src/entrypoints/sidepanel/components/DeleteTranscript.tsx': [
         'Delete this transcript permanently? It cannot be recovered.',
@@ -1358,15 +1353,11 @@ describe('Keep strings: Coach (023, K51)', () => {
     expect(startErrorMessage('coach-not-meet')).toBe('Coach works on Google Meet calls only.');
   });
 
-  it('C1 to C3: the consent step names the provider, holds the user’s own statement and a disabled Start', () => {
-    render(<ConsentDialog onAcknowledge={noop} onCancel={noop} coach={{ provider: 'OpenAI' }} />);
+  it('Coach adds no consent step of its own: the dialog is K1 whatever the tick (decision 133)', () => {
+    render(<ConsentDialog onAcknowledge={noop} onCancel={noop} />);
     const dialog = screen.getByRole('alertdialog');
-    expect(textOf(within(dialog).getByText(/^Ask everyone/))).toBe(
-      'Ask everyone in the meeting before you start: the call is transcribed and read by AI. Their voices are sent to ElevenLabs. During the call the transcript and your notes are sent to OpenAI. The transcript is kept on this computer.',
-    );
-    expect(within(dialog).getByRole('checkbox', { name: 'I asked, and they agreed' })).toBeTruthy();
-    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled).toBe(true);
-    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    expect(textOf(dialog)).not.toMatch(/notes are sent|I asked, and they agreed/);
   });
 
   it('the status line: the Coach dot says each state in the contract’s words', () => {

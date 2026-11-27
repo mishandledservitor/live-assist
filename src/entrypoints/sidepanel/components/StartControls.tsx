@@ -6,7 +6,7 @@ import type { ChatProviderId } from '../../../core/chat/models';
 import type { StartError } from '../../../core/messaging/protocol';
 import type { LanguageMode, Meeting } from '../../../core/transcript/model';
 import type { MeetingApi } from '../meeting-api';
-import { coachNeedsLine, providerName } from '../coach-lines';
+import { coachNeedsLine } from '../coach-lines';
 import { startSteps } from '../start-flow';
 import { startErrorMessage } from '../start-messages';
 import { CoachSwitch } from './CoachSwitch';
@@ -62,7 +62,7 @@ export interface StartControlsProps {
    * the refusal is worded once it has (S9 or S10 if it now knows, the general Start-failure text if not).
    */
   onCoachRefused?: ((error: 'coach-unavailable') => void | Promise<void>) | undefined;
-  /** 023: the moment of the user's confirmation; tests set it. */
+  /** 023: the moment Start went ahead, sent with Coach as `confirmedAt`; tests set it. */
   now?: () => number;
 }
 
@@ -131,12 +131,15 @@ export function StartControls({
     else void start();
   };
 
-  /** `confirmedAt` is the user's confirmation in the consent step (023 FR-012); a meeting without Coach sends none. */
-  const start = (confirmedAt?: number) =>
+  /**
+   * With Coach ticked the start carries `confirmedAt`: the moment Start went ahead, after the ordinary reminder when it is
+   * on, at the press of Start when it is off (023 decision 133). A meeting without Coach sends none.
+   */
+  const start = () =>
     act(async () => {
       setAskingConsent(false);
       setFailure(null);
-      const result = await (confirmedAt === undefined ? api.start(language) : api.start(language, { confirmedAt }));
+      const result = await (coaching ? api.start(language, { confirmedAt: now() }) : api.start(language));
       if (result.ok) {
         onChanged();
         onStarted?.(result.meetingId);
@@ -203,8 +206,7 @@ export function StartControls({
       <div className="notices">
         {askingConsent && !running && (
           <ConsentDialog
-            coach={coaching && coach ? { provider: providerName(coach.provider) } : undefined}
-            onAcknowledge={() => void (coaching ? start(now()) : start())}
+            onAcknowledge={() => void start()}
             onCancel={() => {
               setAskingConsent(false);
               refocus.current = true;

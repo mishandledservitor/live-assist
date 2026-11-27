@@ -71,7 +71,7 @@ test.describe('Coach in the real extension (023)', () => {
     await expect(settings.getByText('Add a checklist to use Coach.')).toHaveCount(0);
   });
 
-  test('tick, confirm at the consent step, start: ticks appear for both parties and the count moves', async ({
+  test('tick, start (no question with the reminder off): ticks appear for both parties and the count moves', async ({
     context,
     extensionId,
   }) => {

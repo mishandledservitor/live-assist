@@ -38,7 +38,7 @@ export type StartError =
 
 // ── Commands: side panel → service worker ──
 export type Command =
-  /** 023: `coach` is the user's confirmation at Start (FR-011, FR-012); absent for a meeting without Coach. */
+  /** 023: `coach` is that Coach was ticked, with the moment Start went ahead (FR-011, FR-012, decision 133); absent for a meeting without Coach. */
   | { type: 'meeting/start'; tabId: number; language: LanguageMode; coach?: { confirmedAt: number } }
   | { type: 'meeting/stop' }
   | { type: 'settings/validate-key' }

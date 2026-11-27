@@ -252,9 +252,9 @@ test('Notes: the menu, the paste dialog and the chips have no axe violations (00
   await expectNoAxeViolationsInBothModes(panel, 'notes chips beside Start and in the Ask area');
 });
 
-// 023 T029 (SC-009): Coach's Settings group, the consent step (the reminder variant) and the strip with a slip showing, in
+// 023 T029 (SC-009): Coach's Settings group, the idle panel with the box ticked and the strip with a slip showing, in
 // both colour schemes. The slip box is the strip's one alert: its text and background are checked for contrast by axe.
-test('Coach: the Settings group, the consent step and the strip with a slip have no axe violations', async ({
+test('Coach: the Settings group, the ticked box and the strip with a slip have no axe violations', async ({
   context,
   extensionId,
 }) => {
@@ -268,12 +268,6 @@ test('Coach: the Settings group, the consent step and the strip with a slip have
   const main = panel.locator('.main-view');
   await main.getByRole('checkbox', { name: 'Coach this call' }).check();
   await expectNoAxeViolationsInBothModes(panel, 'idle with Coach this call ticked');
-  await main.getByRole('button', { name: 'Start', exact: true }).click();
-  await expect(panel.getByRole('alertdialog')).toBeVisible();
-  await expectNoAxeViolationsInBothModes(panel, 'the Coach consent step');
-  await panel.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
-  await expect(panel.getByRole('alertdialog')).toHaveCount(0);
-  await main.getByRole('checkbox', { name: 'Coach this call' }).check();
 
   await startWithCoach(panel);
   await expectNoAxeViolationsInBothModes(panel, 'the strip before any tick');

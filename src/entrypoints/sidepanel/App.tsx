@@ -87,7 +87,7 @@ function MainView({
   notes?: NotesApi | undefined;
   /** 023: Coach; absent, or with no coach view, the main view is as before. */
   coach?: CoachApi | undefined;
-  /** 023: what Start needs of Coach (the box, the consent step); absent, Start is as before. */
+  /** 023: what Start needs of Coach (the box); absent, Start is as before. */
   coachStart?: CoachStart | undefined;
   onCoachRefused?: (() => void | Promise<void>) | undefined;
   /** 023: reads the coach record for its download after Stop. */
@@ -282,7 +282,7 @@ function Panel({
   const running = isRunning(live);
   const accountState = useAccount(account, running);
   const [screen, setScreen] = useState<Screen>('main');
-  // 023: Coach's box and consent step are offered from what is stored, read again whenever the main view comes back.
+  // 023: Coach's box is offered from what is stored, read again whenever the main view comes back.
   const coachOffer = useCoachOffer(coach, meetings, loaded.settings, loaded.chatKeyHints, screen === 'main');
   // Focus follows a screen switch (006 research R7, 012 FR-002): the screen's heading on open, the control that opened
   // it on the way back.

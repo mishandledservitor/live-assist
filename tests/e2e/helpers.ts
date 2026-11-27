@@ -468,18 +468,12 @@ export async function coachCall(
   return { panel, meet: meet.page };
 }
 
-/** Ticks `Coach this call`, presses Start and confirms at the consent step. */
+/** Ticks `Coach this call` and presses Start; with the reminder setting off (as in these calls) Start asks nothing (decision 133). */
 export async function startWithCoach(panel: Page): Promise<void> {
   const main = panel.locator('.main-view');
   await main.getByRole('checkbox', { name: 'Coach this call' }).check();
   await main.getByRole('button', { name: 'Start', exact: true }).click();
-  const step = panel.getByRole('alertdialog');
-  await expect(step).toContainText('During the call the transcript and your notes are sent to OpenAI.');
-  const start = step.getByRole('button', { name: 'Start', exact: true });
-  await expect(start).toBeDisabled();
-  await step.getByRole('checkbox', { name: 'I asked, and they agreed' }).check();
-  await expect(start).toBeEnabled();
-  await start.click();
+  await expect(panel.getByRole('alertdialog')).toHaveCount(0);
   await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
   await expect(coachStrip(panel)).toBeVisible();
 }

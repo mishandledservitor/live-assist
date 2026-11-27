@@ -1,7 +1,7 @@
 // T084: consent reminder on every Start unless turned off (US5, FR-007, Constitution I). Nothing is sent until the
 // user acknowledges it; Cancel sends nothing. 013 T061 (decision 79, superseding decision 71): the reminder is K1 on
 // every platform; it takes nothing about the tab and is on screen in the same turn as the press.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConsentDialog } from '@/entrypoints/sidepanel/components/ConsentDialog';
 import { StartControls, type StartControlsProps } from '@/entrypoints/sidepanel/components/StartControls';
@@ -124,67 +124,14 @@ describe('consent reminder', () => {
   });
 });
 
-// 023 T023 (FR-011, FR-012; contracts/coach-ui.md C1 to C3; owner 2026-11-27, "(b) Leave it to the setting", decision
-// 132): with Coach ticked Start shows one dialog, the consent step, whatever the reminder setting; the reminder is not
-// forced. The step is the dialog element of the reminder, with the provider named and a confirmation box.
+// 023 T023 (FR-011, FR-012; owner 2026-11-27, "(a) Follow my setting exactly", decision 133): Coach adds no step of its
+// own. The steps depend only on the reminder setting, ticked or not.
 describe('start flow with Coach', () => {
-  it('the consent step comes whenever Coach is ticked, the reminder only when its setting is on, and never both', () => {
-    expect(startSteps({ consentReminder: false, coach: true })).toEqual(['coach-consent']);
-    expect(startSteps({ consentReminder: true, coach: true })).toEqual(['coach-consent']);
+  it('follows the reminder setting exactly: the ordinary reminder when it is on, nothing when it is off', () => {
+    expect(startSteps({ consentReminder: false, coach: true })).toEqual([]);
+    expect(startSteps({ consentReminder: true, coach: true })).toEqual(['consent']);
     expect(startSteps({ consentReminder: true, coach: false })).toEqual(['consent']);
     expect(startSteps({ consentReminder: false, coach: false })).toEqual([]);
     expect(startSteps({ consentReminder: true })).toEqual(['consent']);
-  });
-});
-
-describe('ConsentDialog, the Coach step (C1 to C3)', () => {
-  const C1 = (provider: string) =>
-    `Ask everyone in the meeting before you start: the call is transcribed and read by AI. Their voices are sent to ElevenLabs. During the call the transcript and your notes are sent to ${provider}. The transcript is kept on this computer.`;
-
-  function shown(provider = 'OpenAI') {
-    const onAcknowledge = vi.fn();
-    const onCancel = vi.fn();
-    render(<ConsentDialog onAcknowledge={onAcknowledge} onCancel={onCancel} coach={{ provider }} />);
-    const el = screen.getByRole('alertdialog');
-    return { el, onAcknowledge, onCancel };
-  }
-
-  it('reads C1 with the provider named, in the same dialog element as the reminder', () => {
-    const { el } = shown('Anthropic');
-    expect(el.querySelector('p')?.textContent).toBe(C1('Anthropic'));
-    expect(el.getAttribute('aria-describedby')).toBe(el.querySelector('p')?.id);
-    expect(el.textContent).not.toContain('You can turn this reminder off');
-  });
-
-  it('holds the box `I asked, and they agreed` (C2); Start (C3) stays disabled until it is ticked', () => {
-    const { el, onAcknowledge } = shown();
-    const box = within(el).getByRole<HTMLInputElement>('checkbox', { name: 'I asked, and they agreed' });
-    const start = within(el).getByRole<HTMLButtonElement>('button', { name: 'Start' });
-    expect(box.checked).toBe(false);
-    expect(start.disabled).toBe(true);
-    fireEvent.click(start);
-    expect(onAcknowledge).not.toHaveBeenCalled();
-    fireEvent.click(box);
-    expect(start.disabled).toBe(false);
-    fireEvent.click(start);
-    expect(onAcknowledge).toHaveBeenCalledTimes(1);
-  });
-
-  it('unticking the box disables Start again', () => {
-    const { el } = shown();
-    const box = within(el).getByRole('checkbox', { name: 'I asked, and they agreed' });
-    fireEvent.click(box);
-    fireEvent.click(box);
-    expect(within(el).getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled).toBe(true);
-  });
-
-  it('has the buttons Start and Cancel only, focus on the box, Escape and Cancel cancel', () => {
-    const { el, onCancel, onAcknowledge } = shown();
-    expect([...el.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Start', 'Cancel']);
-    expect(document.activeElement).toBe(within(el).getByRole('checkbox', { name: 'I asked, and they agreed' }));
-    fireEvent.keyDown(el, { key: 'Escape' });
-    fireEvent.click(within(el).getByRole('button', { name: 'Cancel' }));
-    expect(onCancel).toHaveBeenCalledTimes(2);
-    expect(onAcknowledge).not.toHaveBeenCalled();
   });
 });

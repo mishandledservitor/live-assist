@@ -97,7 +97,7 @@ export interface CoachRecord {
   checklist: Checklist;
   provider: string;
   model: string;
-  /** Epoch ms of the user's confirmation at Start (FR-012). */
+  /** Epoch ms of the moment Start went ahead, after the ordinary reminder when it is on (FR-012, decision 133). */
   confirmedAt: number;
 
   // Stop owns
