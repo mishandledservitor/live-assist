@@ -36,7 +36,7 @@ The key field is the existing `KeyBlock` for the chat provider and the retention
 |---|---|
 | S11 | `While Coach is on for a meeting, the transcript and that meeting's notes are also sent to {provider} during the call.` |
 
-The validator's error texts (S12, the set in `src/core/coach/checklist.ts` plus the four of version 2 and the four import limits) are listed one per line under S8. A file that cannot be read or checked at all shows `The file could not be checked.` in the same place (owner's ruling, 2026-11-27: the text is reused for an unreadable file).
+The validator's error texts (S12, the set in `src/core/coach/checklist.ts` plus the four of version 2 and the four import limits) are listed one per line under S8. A file that cannot be read or checked at all shows `The file could not be checked.` in the same place (owner's ruling, 2026-11-27: the text is reused for an unreadable file). The import worker has two more texts of its own, found by the copy review (K51): `The file took too long to check.` when the check does not finish, and `The checklist could not be saved.` when the stored copy cannot be written.
 
 ## Before Start
 

@@ -1,4 +1,4 @@
-// 006 T046 (FR-017, US5-3): every copy-review Keep string (K1–K50) still reads exactly as before. Strings the panel
+// 006 T046 (FR-017, US5-3): every copy-review Keep string (K1–K51) still reads exactly as before. Strings the panel
 // shows are checked on the rendered screen in the state that shows them; reasons produced deeper down (Meet, runtime,
 // provider) and the manifest are checked as the literals that produce them.
 import { join } from 'node:path';
@@ -25,6 +25,19 @@ import { startErrorMessage } from '@/entrypoints/sidepanel/start-messages';
 import { statusDots } from '@/entrypoints/sidepanel/status-view';
 import { captionsFileName, downloadZipName, transcriptDownloadName } from '@/core/export/download-names';
 import { collectProjectStrings } from '../../support/copy-scan';
+import { coachViewFixture, fakeCoachApi } from '../sidepanel/fake-coach-api';
+import { parseChecklist } from '@/core/coach/checklist';
+import { importLimits, MAX_ITEMS } from '@/core/coach/import';
+import type { CoachView } from '@/core/coach/view';
+import { coachRecordFile } from '@/core/export/coach-record-file';
+import { CoachSettings } from '@/entrypoints/sidepanel/components/CoachSettings';
+import { CoachStrip } from '@/entrypoints/sidepanel/components/CoachStrip';
+import { CoachSwitch } from '@/entrypoints/sidepanel/components/CoachSwitch';
+import { ConsentDialog } from '@/entrypoints/sidepanel/components/ConsentDialog';
+import { ChatRetention } from '@/entrypoints/sidepanel/components/ChatRetention';
+import { DownloadCoachRecord } from '@/entrypoints/sidepanel/components/DownloadCoachRecord';
+import { StatusLine } from '@/entrypoints/sidepanel/components/StatusLine';
+import { storedCoachRecord } from '../../support/stored-meetings';
 import { meetingWithCaptions } from '../../support/stored-meetings';
 import {
   spokenBy,
@@ -1233,5 +1246,437 @@ describe('Keep strings: edit a line’s text (K50, 020)', () => {
     expect(found).toBeDefined();
     const copy = [...new Set(found!.filter((text) => !technical(text)))];
     expect(copy.filter((text) => !allowed.includes(text))).toEqual([]);
+  });
+});
+
+// 023 T028 (FR-053, K51): Coach's strings as the panel shows them, word for word as in contracts/coach-ui.md, in the state
+// that shows each. The strings F1 to F6 of the copy review fail it and are open: they are held here as they stand, so a
+// ruling changes the contract, the source and this file together.
+describe('Keep strings: Coach (023, K51)', () => {
+  const textOf = (node: HTMLElement) => node.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const noop = () => undefined;
+
+  function strip(view: CoachView) {
+    return render(
+      <CoachStrip
+        view={view}
+        onSet={noop}
+        onJump={noop}
+        onDismissSlip={noop}
+        onRuling={noop}
+        onDoubt={noop}
+        onRetry={noop}
+      />,
+    );
+  }
+  const stripText = () => textOf(screen.getByRole('region', { name: 'Coach' }));
+
+  const withItems = (states: ('open' | 'done' | 'overdue' | 'still-to-do' | 'not-done' | 'not-checked')[]) =>
+    coachViewFixture({
+      groups: [
+        {
+          name: 'Opening',
+          items: states.map((state, i) => ({
+            id: `p${i}`,
+            label: `Point ${i}`,
+            state,
+            next: i === 0,
+            atMs: state === 'done' ? 72_000 : null,
+            lineId: state === 'done' ? 'line-1' : null,
+            overdueMinute: null,
+          })),
+        },
+      ],
+    });
+
+  it('Settings: S1, S2, S4, S5, S8 to S10 with nothing stored, S6 and S7 with a checklist', async () => {
+    const coach = fakeCoachApi();
+    const view = render(
+      <CoachSettings
+        api={coach.api}
+        enabled
+        onEnabled={noop}
+        provider="anthropic"
+        keyHint={null}
+        headingId="coach-heading"
+      />,
+    );
+    await screen.findByRole('button', { name: 'Import checklist' });
+    expect(screen.getByRole('heading', { name: 'Coach' })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Follow a checklist during the call' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Checklist' })).toBeTruthy();
+    shown('Add a checklist to use Coach.');
+    shown('Add an Anthropic key to use Coach.');
+    view.unmount();
+
+    for (const [items, text] of [
+      [1, 'Discovery call · 1 point · imported Nov 27, 2026'],
+      [12, 'Discovery call · 12 points · imported Nov 27, 2026'],
+    ] as const) {
+      const stored = fakeCoachApi({
+        checklist: { name: 'Discovery call', items, importedAt: Date.UTC(2026, 10, 27, 12) },
+      });
+      const r = render(
+        <CoachSettings api={stored.api} enabled onEnabled={noop} provider="openai" keyHint="abcd" headingId="h" />,
+      );
+      expect(await screen.findByText(text)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Replace' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy();
+      r.unmount();
+    }
+  });
+
+  it('Settings: S8 above the problems of a refused file', async () => {
+    const coach = fakeCoachApi();
+    render(<CoachSettings api={coach.api} enabled onEnabled={noop} provider="openai" keyHint="abcd" headingId="h" />);
+    await screen.findByRole('button', { name: 'Import checklist' });
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File(['x'], 'list.csv', { type: 'text/csv' });
+    Object.defineProperty(file, 'text', { value: () => Promise.resolve('x') });
+    fireEvent.change(input, { target: { files: [file] } });
+    const alert = await screen.findByRole('alert');
+    // The panel's own worker cannot start here, so the file is refused with the text reused for an unreadable file.
+    expect(textOf(alert)).toBe("This file can't be used as a checklist:The file could not be checked.");
+  });
+
+  it('S11 closes each provider’s retention text', () => {
+    for (const [provider, name] of [
+      ['openai', 'OpenAI'],
+      ['anthropic', 'Anthropic'],
+    ] as const) {
+      const r = render(<ChatRetention provider={provider} />);
+      shown(
+        `While Coach is on for a meeting, the transcript and that meeting's notes are also sent to ${name} during the call.`,
+      );
+      r.unmount();
+    }
+  });
+
+  it('M1 and M2', () => {
+    render(<CoachSwitch ticked={false} disabled={false} onTick={noop} />);
+    expect(screen.getByRole('checkbox', { name: 'Coach this call' })).toBeTruthy();
+    expect(startErrorMessage('coach-not-meet')).toBe('Coach works on Google Meet calls only.');
+  });
+
+  it('C1 to C3: the consent step names the provider, holds the user’s own statement and a disabled Start', () => {
+    render(<ConsentDialog onAcknowledge={noop} onCancel={noop} coach={{ provider: 'OpenAI' }} />);
+    const dialog = screen.getByRole('alertdialog');
+    expect(textOf(within(dialog).getByText(/^Ask everyone/))).toBe(
+      'Ask everyone in the meeting before you start: the call is transcribed and read by AI. Their voices are sent to ElevenLabs. During the call the transcript and your notes are sent to OpenAI. The transcript is kept on this computer.',
+    );
+    expect(within(dialog).getByRole('checkbox', { name: 'I asked, and they agreed' })).toBeTruthy();
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Start' }).disabled).toBe(true);
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  });
+
+  it('the status line: the Coach dot says each state in the contract’s words', () => {
+    const dotText = (view: CoachView) => {
+      const r = render(
+        <StatusLine status={initialStatus()} running onFixMic={noop} coach={view} onRetryCoach={noop} />,
+      );
+      const text = textOf(r.container);
+      r.unmount();
+      return text;
+    };
+    expect(dotText(coachViewFixture({ status: 'on' }))).toContain('on, sending to OpenAI');
+    expect(dotText(coachViewFixture({ status: 'on', provider: 'anthropic' }))).toContain('on, sending to Anthropic');
+    expect(dotText(coachViewFixture({ status: 'at-limit' }))).toContain('waiting for the end of the call');
+    expect(dotText(coachViewFixture({ status: 'hold' }))).toContain('waiting for you');
+    expect(dotText(coachViewFixture({ status: 'declined' }))).toContain('off');
+    expect(dotText(coachViewFixture({ status: 'paused', paused: { reason: 'unreachable', retry: false } }))).toContain(
+      'paused',
+    );
+  });
+
+  it('the strip, row 1: T1, T2 (F1), T3 (F2)', () => {
+    strip(coachViewFixture({ answered: 12 }));
+    expect(screen.getByRole('checkbox', { name: 'Coach' })).toBeTruthy();
+    expect(stripText()).toContain('12 of 360');
+    expect(screen.getByRole('button', { name: 'About half a minute behind the call.' })).toBeTruthy();
+  });
+
+  it('the strip: the points’ states, T5', () => {
+    strip(withItems(['open', 'done', 'overdue', 'still-to-do', 'not-done', 'not-checked']));
+    const text = stripText();
+    for (const word of [
+      'not done yet',
+      'done at',
+      '01:12',
+      'overdue',
+      'still to do',
+      'not done',
+      'not checked',
+      'next',
+    ])
+      expect(text).toContain(word);
+    cleanup();
+    strip(
+      coachViewFixture({
+        groups: [
+          {
+            name: null,
+            items: [
+              {
+                id: 'a',
+                label: 'Transcript notice',
+                state: 'done',
+                next: false,
+                atMs: null,
+                lineId: null,
+                overdueMinute: null,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(stripText()).toContain('done before Start');
+  });
+
+  it('the strip: T6 to T8, the slip warning and its count', () => {
+    const slip = { entry: 'refund', label: 'Refund window', correct: '30 days', lineId: 'line-1', atMs: 362_000 };
+    strip(coachViewFixture({ slip, slipCount: 1 }));
+    expect(textOf(screen.getByRole('alert'))).toBe("Don't say: Refund window. Correct: 30 days. 06:02 Dismiss");
+    expect(stripText()).toContain('1 slip');
+    cleanup();
+    strip(coachViewFixture({ slip: { ...slip, correct: null }, slipCount: 2 }));
+    expect(textOf(screen.getByRole('alert'))).toBe("Don't say: Refund window. 06:02 Dismiss");
+    expect(stripText()).toContain('2 slips');
+  });
+
+  it('the strip: T9 to T11, doubts and the suggestion', () => {
+    strip(
+      coachViewFixture({
+        doubtsListed: true,
+        doubts: [{ key: 'd1', text: 'Worried about the price', lineId: 'line-1', atMs: 451_000, dealtWith: false }],
+        suggestion: { text: 'Ask about the date', lineId: null, atMs: null, fromNotes: false },
+      }),
+    );
+    expect(screen.getByRole('button', { name: 'Doubts: 1' })).toBeTruthy();
+    expect(stripText()).toContain('Worried about the price 07:31 Dealt with');
+    expect(stripText()).toContain('Try: Ask about the date');
+    cleanup();
+    strip(coachViewFixture({ suggestion: { text: 'the price', lineId: null, atMs: null, fromNotes: true } }));
+    expect(stripText()).toContain('From your notes: the price');
+  });
+
+  it('the strip: T12 to T14', () => {
+    strip(coachViewFixture({ status: 'hold' }));
+    expect(stripText()).toContain('They may have said no to the transcript. Did they agree?');
+    expect(screen.getByRole('button', { name: 'They agreed' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'They declined' })).toBeTruthy();
+    cleanup();
+    strip(coachViewFixture({ status: 'declined' }));
+    expect(stripText()).toContain('They declined. Coach is off for this call. Press Stop to turn the transcript off.');
+    cleanup();
+    strip(coachViewFixture({ namesWorking: false }));
+    expect(stripText()).toContain("Coach can't tell who is speaking until speaker names work.");
+  });
+
+  it('the strip: P1 to P6b, each pause line with its button where the contract gives one', () => {
+    const pause = (paused: NonNullable<CoachView['paused']>, provider = 'openai') => {
+      strip(coachViewFixture({ status: 'paused', provider, paused }));
+      const text = stripText();
+      const button = screen.queryByRole('button', { name: 'Try again' }) !== null;
+      cleanup();
+      return { text, button };
+    };
+    const cases: [NonNullable<CoachView['paused']>, string, boolean][] = [
+      [{ reason: 'unreachable', retry: false }, "Coach paused: couldn't reach OpenAI. Trying again.", false],
+      [{ reason: 'unreachable', retry: true }, "Coach paused: couldn't reach OpenAI.", true],
+      [{ reason: 'rate-limited', retry: false }, 'Coach paused: OpenAI is limiting requests. Trying again.', false],
+      [{ reason: 'key', retry: true }, 'Coach paused: OpenAI refused the key. Check it in Settings.', true],
+      [{ reason: 'billing', retry: true }, 'Coach paused: check billing for your OpenAI account.', true],
+      [{ reason: 'model', retry: true }, "Coach paused: OpenAI can't use this model right now.", true],
+      [{ reason: 'unreadable', retry: false }, "Coach paused: the last answers couldn't be read. Trying again.", false],
+      [{ reason: 'unreadable', retry: true }, "Coach paused: the answers couldn't be read.", true],
+    ];
+    for (const [paused, text, button] of cases) {
+      const found = pause(paused);
+      expect(found.text, text).toContain(text);
+      expect(found.button, text).toBe(button);
+    }
+    expect(pause({ reason: 'unreachable', retry: false }, 'anthropic').text).toContain("couldn't reach Anthropic.");
+  });
+
+  it('the strip: P7 to P9 and A5', () => {
+    strip(coachViewFixture({ status: 'at-limit', waitingFromMs: 3_550_000 }));
+    expect(stripText()).toContain('Lines after 59:10 are checked when you press Stop.');
+    cleanup();
+    strip(
+      coachViewFixture({
+        patternsOff: [{ id: 'refund', label: 'Refund window', sinceMs: 750_000 }],
+        consentOff: true,
+      }),
+    );
+    expect(stripText()).toContain('No longer checking: Refund window.');
+    expect(stripText()).toContain('No longer listening for the transcript question.');
+    cleanup();
+    strip(coachViewFixture({ status: 'closing' }));
+    expect(stripText()).toContain('Checking the last lines.');
+  });
+
+  it('after Stop: A1 to A3', () => {
+    const final = { items: [], slips: [], doubts: [], signals: { hostShare: 68, questionsBunched: true } };
+    strip(
+      coachViewFixture({
+        status: 'ended',
+        final: final as unknown as CoachView['final'],
+        unchecked: { fromMs: 3_550_000, why: 'held' },
+      }),
+    );
+    expect(stripText()).toContain('On the lines with a known speaker, you spoke about 68% of the words.');
+    expect(stripText()).toContain('Most of your questions came in the first third of the call.');
+    expect(stripText()).toContain('Nothing after 59:10 was checked: Coach was waiting for your answer.');
+    cleanup();
+    const reasons = {
+      off: 'Coach was off',
+      'no-key': 'there was no OpenAI key',
+      held: 'Coach was waiting for your answer',
+      declined: 'they declined',
+      failed: 'OpenAI did not answer in time',
+      interrupted: 'the last check was interrupted',
+    } as const;
+    for (const [why, text] of Object.entries(reasons)) {
+      strip(coachViewFixture({ status: 'ended', unchecked: { fromMs: 3_550_000, why: why as keyof typeof reasons } }));
+      expect(stripText(), why).toContain(`Nothing after 59:10 was checked: ${text}.`);
+      cleanup();
+    }
+  });
+
+  it('A4: the download button', () => {
+    render(<DownloadCoachRecord meeting={{ startedAt: STORED_START }} available load={() => Promise.resolve(null)} />);
+    expect(screen.getByRole('button', { name: 'Download coach record' })).toBeTruthy();
+  });
+
+  it('the record file’s fixed lines', () => {
+    const file = coachRecordFile({ startedAt: STORED_START }, storedCoachRecord('m1'));
+    const lines = file.split('\n');
+    expect(lines[0]).toBe('Coach record');
+    expect(lines[2]).toBe('Checklist: Invented club call');
+    expect(lines[3]).toMatch(
+      /^The host confirmed before Start, at \d\d:\d\d, that they asked and the other party agreed\.$/,
+    );
+    expect(lines[4]).toBe('Checked by OpenAI (gpt-6.1-sol), 0 requests, to the end of the call.');
+  });
+
+  it('the validator’s texts, as a file author reads them', () => {
+    const bad = parseChecklist({ version: 3, name: '', items: [] });
+    expect(bad.ok).toBe(false);
+    expect(bad.ok ? [] : bad.errors).toEqual([
+      'version must be 1 or 2.',
+      'name must be 1 to 80 characters.',
+      'items must hold at least one item.',
+    ]);
+    expect(parseChecklist('x')).toEqual({ ok: false, errors: ['The checklist must be a JSON object.'] });
+    const refused = importLimits('list.txt', '{}');
+    expect(refused.ok ? [] : refused.errors).toEqual(['list.txt: a checklist is a .json file.']);
+    const many = importLimits(
+      'list.json',
+      JSON.stringify({ version: 1, name: 'x', items: Array.from({ length: MAX_ITEMS + 1 }, () => ({})) }),
+    );
+    expect(many.ok ? [] : many.errors).toContain(`items: more than ${MAX_ITEMS} points.`);
+  });
+
+  it('the sources of K51 hold no user-facing string outside it', () => {
+    const allowed: Record<string, string[]> = {
+      'src/entrypoints/sidepanel/components/CoachSwitch.tsx': ['Coach this call'],
+      'src/entrypoints/sidepanel/components/DownloadCoachRecord.tsx': ['Download coach record'],
+      'src/entrypoints/sidepanel/components/CoachSettings.tsx': [
+        'The file could not be checked.',
+        'Coach',
+        'Follow a checklist during the call',
+        'Checklist',
+        '1 point',
+        ' points',
+        ' · ',
+        ' · imported ',
+        'Replace',
+        'Remove',
+        'Import checklist',
+        "This file can't be used as a checklist:",
+      ],
+      'src/entrypoints/sidepanel/coach-lines.ts': [
+        'Add a checklist to use Coach.',
+        'Add an ',
+        ' key to use Coach.',
+        'OpenAI',
+        'Anthropic',
+        "Coach paused: couldn't reach ",
+        '. Trying again.',
+        '.',
+        'Coach paused: ',
+        ' is limiting requests. Trying again.',
+        ' refused the key. Check it in Settings.',
+        'Coach paused: check billing for your ',
+        ' account.',
+        " can't use this model right now.",
+        "Coach paused: the answers couldn't be read.",
+        "Coach paused: the last answers couldn't be read. Trying again.",
+      ],
+      'src/entrypoints/sidepanel/components/CoachStrip.tsx': [
+        'About half a minute behind the call.',
+        'overdue',
+        'still to do',
+        'not done',
+        'not checked',
+        'done at',
+        'done before Start',
+        'not done yet',
+        'next',
+        'Coach was off',
+        'there was no ',
+        ' key',
+        'Coach was waiting for your answer',
+        'they declined',
+        ' did not answer in time',
+        'the last check was interrupted',
+        'Nothing after ',
+        ' was checked: ',
+        'Coach',
+        'of',
+        'Checking the last lines.',
+        "Don't say: ",
+        '. Correct: ',
+        'Dismiss',
+        '1 slip',
+        ' slips',
+        'They may have said no to the transcript. Did they agree?',
+        'They agreed',
+        'They declined',
+        'They declined. Coach is off for this call. Press Stop to turn the transcript off.',
+        "Coach can't tell who is speaking until speaker names work.",
+        'Try again',
+        'Lines after',
+        'are checked when you press Stop.',
+        'No longer checking:',
+        'No longer listening for the transcript question.',
+        'On the lines with a known speaker, you spoke about',
+        '% of the words.',
+        'Most of your questions came in the first third of the call.',
+        'Doubts:',
+        'Dealt with',
+        'From your notes: ',
+        'Try: ',
+      ],
+    };
+    // Not copy: module paths, identifiers, class names, selectors, media types, attribute values, state names, mark glyphs and spacing.
+    const technical = (text: string) =>
+      /^(\.{1,2}\/|react$)/.test(text) ||
+      /^[a-z][A-Za-z0-9]*(-[a-z0-9]+)*$/.test(text) ||
+      /^\s*(sr-only )?coach-|^notice( notice-error)?$/.test(text) ||
+      /^\.[a-z]/.test(text) ||
+      /^[a-z]+\/[a-z]|^en-US$/.test(text) ||
+      /^[○✓!…✗–?#.\s]*$/.test(text);
+    const byFile = collectProjectStrings(ROOT);
+    const stray: string[] = [];
+    for (const [file, strings] of Object.entries(allowed)) {
+      const found = byFile.get(join(ROOT, file));
+      expect(found, file).toBeDefined();
+      for (const text of new Set(found!.filter((t) => !technical(t))))
+        if (!strings.includes(text)) stray.push(`${file}: ${JSON.stringify(text)}`);
+      for (const text of strings) expect(found, `${file}: ${text}`).toContain(text);
+    }
+    expect(stray).toEqual([]);
   });
 });
