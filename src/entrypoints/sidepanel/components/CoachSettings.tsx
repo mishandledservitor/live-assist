@@ -8,7 +8,7 @@ import type { ChatProviderId } from '../../../core/chat/models';
 import type { CoachChecklistInfo } from '../../../core/messaging/protocol';
 import type { CoachApi } from '../coach-api';
 import { checkChecklistFile } from '../checklist-check';
-import { providerName } from '../coach-lines';
+import { coachNeedsLine } from '../coach-lines';
 
 export interface CoachSettingsProps {
   api: CoachApi;
@@ -143,8 +143,8 @@ export function CoachSettings({
               </ul>
             </div>
           )}
-          {info === null && <p>Add a checklist to use Coach.</p>}
-          {keyHint === null && <p>{`Add a ${providerName(provider)} key to use Coach.`}</p>}
+          {info === null && <p>{coachNeedsLine('checklist', provider)}</p>}
+          {keyHint === null && <p>{coachNeedsLine('key', provider)}</p>}
         </>
       )}
     </>

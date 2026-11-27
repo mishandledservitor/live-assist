@@ -2,14 +2,30 @@
 // consent reminder, the not-ready line and start failures with the next step; a meeting already running elsewhere can
 // be stopped from here. The language choice (US4) applies to the next meeting only.
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import type { ChatProviderId } from '../../../core/chat/models';
 import type { StartError } from '../../../core/messaging/protocol';
 import type { LanguageMode, Meeting } from '../../../core/transcript/model';
 import type { MeetingApi } from '../meeting-api';
+import { coachNeedsLine, providerName } from '../coach-lines';
 import { startSteps } from '../start-flow';
 import { startErrorMessage } from '../start-messages';
+import { CoachSwitch } from './CoachSwitch';
 import { ConsentDialog } from './ConsentDialog';
 import { LanguagePicker } from './LanguagePicker';
 import { PanelHeader } from './PanelHeader';
+
+/**
+ * What Start needs to know about Coach (023): present when Coach's setting is on and the panel has a CoachApi. The box is
+ * offered while `available` (a checklist and a key for the chat provider) and the tab is not known to be something else
+ * than a Meet call; `address` is what the panel could read of the active tab (research R16, T035).
+ */
+export interface CoachStart {
+  provider: ChatProviderId;
+  address: 'meet' | 'other' | 'unknown';
+  available: boolean;
+  /** What S9 or S10 would say is missing, for a refusal. */
+  missing: 'checklist' | 'key' | null;
+}
 
 export interface StartControlsProps {
   api: Pick<MeetingApi, 'start' | 'stop'>;
@@ -34,8 +50,17 @@ export interface StartControlsProps {
   /** 006: the header's gear. */
   onOpenSettings?: (() => void) | undefined;
   gearRef?: Ref<HTMLButtonElement> | undefined;
-  /** 008: the next meeting's notes, after the language picker; shown only while nothing runs. */
-  notes?: ReactNode;
+  /**
+   * 008: the next meeting's notes, after the language picker; shown only while nothing runs. A function is told whether
+   * `Coach this call` is ticked, which shows the notes control even with Ask off (023 FR-010).
+   */
+  notes?: ReactNode | ((coachTicked: boolean) => ReactNode);
+  /** 023: Coach; absent, Start is as before. */
+  coach?: CoachStart | undefined;
+  /** 023: Start was refused for Coach (`coach-unavailable`): the panel reads what is stored again. */
+  onCoachRefused?: ((error: 'coach-unavailable') => void) | undefined;
+  /** 023: the moment of the user's confirmation; tests set it. */
+  now?: () => number;
 }
 
 export function StartControls({
@@ -54,12 +79,20 @@ export function StartControls({
   onOpenSettings,
   gearRef,
   notes,
+  coach,
+  onCoachRefused,
+  now = Date.now,
 }: StartControlsProps) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ error: StartError; runningTabTitle?: string } | null>(null);
   const [language, setLanguage] = useState<LanguageMode>({ kind: 'auto' });
   const [askingConsent, setAskingConsent] = useState(false);
   if (!active && askingConsent) setAskingConsent(false);
+  // 023 FR-008: `Coach this call` is never remembered: unticked after every meeting, and when it cannot be offered.
+  const [coachTicked, setCoachTicked] = useState(false);
+  const offered = coach !== undefined && coach.available && coach.address !== 'other';
+  if (coachTicked && !offered) setCoachTicked(false);
+  const coaching = coachTicked && offered;
   // Keyboard users land back where they were when a reminder or confirmation is dismissed (T092).
   const startButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
@@ -73,7 +106,10 @@ export function StartControls({
   const [wasRunning, setWasRunning] = useState(running);
   if (running !== wasRunning) {
     setWasRunning(running);
-    if (!running) setLanguage({ kind: 'auto' });
+    if (!running) {
+      setLanguage({ kind: 'auto' });
+      setCoachTicked(false);
+    }
   }
 
   async function act(fn: () => Promise<void>) {
@@ -88,19 +124,23 @@ export function StartControls({
   /** Start pressed: run the start-flow steps first; nothing is sent until they pass. */
   const requestStart = () => {
     setFailure(null);
-    if (startSteps({ consentReminder }).includes('consent')) setAskingConsent(true);
+    if (startSteps({ consentReminder, coach: coaching }).length > 0) setAskingConsent(true);
     else void start();
   };
 
-  const start = () =>
+  /** `confirmedAt` is the user's confirmation in the consent step (023 FR-012); a meeting without Coach sends none. */
+  const start = (confirmedAt?: number) =>
     act(async () => {
       setAskingConsent(false);
       setFailure(null);
-      const result = await api.start(language);
+      const result = await (confirmedAt === undefined ? api.start(language) : api.start(language, { confirmedAt }));
       if (result.ok) {
         onChanged();
         onStarted?.(result.meetingId);
-      } else setFailure(result.runningTabTitle === undefined ? { error: result.error } : result);
+      } else {
+        setFailure(result.runningTabTitle === undefined ? { error: result.error } : result);
+        if (result.error === 'coach-unavailable') onCoachRefused?.(result.error);
+      }
     });
 
   const stop = () =>
@@ -109,6 +149,14 @@ export function StartControls({
       await api.stop();
       onChanged();
     });
+
+  const failureText = failure
+    ? startErrorMessage(
+        failure.error,
+        failure.runningTabTitle,
+        coach ? coachNeedsLine(coach.missing, coach.provider) : null,
+      )
+    : null;
 
   return (
     <>
@@ -137,7 +185,10 @@ export function StartControls({
               onChange={setLanguage}
               disabled={running || busy}
             />
-            {!running && notes}
+            {!running && (typeof notes === 'function' ? notes(coaching) : notes)}
+            {!running && coach?.available && (
+              <CoachSwitch ticked={coaching} disabled={!offered} onTick={setCoachTicked} />
+            )}
           </>
         }
         badge={badge}
@@ -149,7 +200,8 @@ export function StartControls({
       <div className="notices">
         {askingConsent && !running && (
           <ConsentDialog
-            onAcknowledge={() => void start()}
+            coach={coaching && coach ? { provider: providerName(coach.provider) } : undefined}
+            onAcknowledge={() => void (coaching ? start(now()) : start())}
             onCancel={() => {
               setAskingConsent(false);
               refocus.current = true;
@@ -157,10 +209,13 @@ export function StartControls({
           />
         )}
         {!ready && !running && notReadyReason && <p className="notice">{notReadyReason}</p>}
+        {!running && coach?.available && coach.address === 'other' && (
+          <p className="notice">{startErrorMessage('coach-not-meet')}</p>
+        )}
 
-        {failure && (
+        {failureText !== null && failure && (
           <div role="alert" className="notice notice-error">
-            <p>{startErrorMessage(failure.error, failure.runningTabTitle)}</p>
+            <p>{failureText}</p>
             {failure.error === 'already-running' && (
               <button type="button" onClick={() => void stop()} disabled={busy}>
                 Stop that one

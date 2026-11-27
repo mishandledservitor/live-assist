@@ -19,6 +19,7 @@ import { DownloadCoachRecord } from './components/DownloadCoachRecord';
 import { DownloadTranscript } from './components/DownloadTranscript';
 import { NotesControl } from './components/NotesControl';
 import { Settings } from './components/Settings';
+import type { CoachStart } from './components/StartControls';
 import { SettingsScreen } from './components/SettingsScreen';
 import { Setup } from './components/Setup';
 import { StartControls } from './components/StartControls';
@@ -27,6 +28,7 @@ import { Transcript, type TranscriptHandle } from './components/Transcript';
 import { TranscriptsScreen } from './components/TranscriptsScreen';
 import { useAccount } from './hooks/useAccount';
 import { useCoach } from './hooks/useCoach';
+import { useCoachOffer } from './hooks/useCoachOffer';
 import { useLive, type LiveApi, type LiveState } from './hooks/useLive';
 import type { MeetingApi } from './meeting-api';
 import type { NotesApi } from './notes-api';
@@ -58,6 +60,8 @@ function MainView({
   chat,
   notes,
   coach,
+  coachStart,
+  onCoachRefused,
   transcripts,
 }: {
   meetings: MeetingApi & LiveApi;
@@ -83,6 +87,9 @@ function MainView({
   notes?: NotesApi | undefined;
   /** 023: Coach; absent, or with no coach view, the main view is as before. */
   coach?: CoachApi | undefined;
+  /** 023: what Start needs of Coach (the box, the consent step); absent, Start is as before. */
+  coachStart?: CoachStart | undefined;
+  onCoachRefused?: (() => void) | undefined;
   /** 023: reads the coach record for its download after Stop. */
   transcripts?: TranscriptsApi | undefined;
 }) {
@@ -166,7 +173,14 @@ function MainView({
         onOpenTranscripts={onOpenTranscripts}
         transcriptsRef={transcriptsRef}
         badge={badge}
-        notes={notesApi && <NotesControl api={notesApi} target={{ kind: 'next' }} reloadKey={meetingId} />}
+        // 023 FR-010: with Ask off the notes control is still there while `Coach this call` is ticked.
+        notes={(coachTicked) =>
+          (ask || coachTicked) && notes ? (
+            <NotesControl api={notes} target={{ kind: 'next' }} reloadKey={meetingId} />
+          ) : undefined
+        }
+        coach={coachStart}
+        onCoachRefused={onCoachRefused}
       />
       <StatusLine
         status={live.status}
@@ -175,6 +189,12 @@ function MainView({
         coach={coachState.view}
         onRetryCoach={() => void coachState.retry()}
       />
+      {/* 023 FR-010: a running meeting with Coach has its notes control even with Ask off (with Ask on it is in the dock). */}
+      {!ask && notes && running && meetingId !== null && coachState.view !== null && (
+        <div className="coach-notes">
+          <NotesControl api={notes} target={{ kind: 'meeting', meetingId }} />
+        </div>
+      )}
       {coachState.view && (
         <CoachStrip
           view={coachState.view}
@@ -262,6 +282,8 @@ function Panel({
   const running = isRunning(live);
   const accountState = useAccount(account, running);
   const [screen, setScreen] = useState<Screen>('main');
+  // 023: Coach's box and consent step are offered from what is stored, read again whenever the main view comes back.
+  const coachOffer = useCoachOffer(coach, meetings, loaded.settings, loaded.chatKeyHints, screen === 'main');
   // Focus follows a screen switch (006 research R7, 012 FR-002): the screen's heading on open, the control that opened
   // it on the way back.
   const gearRef = useRef<HTMLButtonElement>(null);
@@ -363,6 +385,8 @@ function Panel({
         chat={chat}
         notes={notes}
         coach={coach}
+        coachStart={coachOffer.start}
+        onCoachRefused={coachOffer.recheck}
         transcripts={transcripts}
       />
       <SettingsScreen hidden={screen !== 'settings'} onBack={backToMain} headingRef={settingsHeadingRef}>
@@ -372,6 +396,7 @@ function Panel({
           onChange={onLoaded}
           account={accountState && <AccountDetails account={accountState} />}
           coach={coach}
+          onChecklist={coachOffer.checklistChanged}
         />
       </SettingsScreen>
       {/* Mounted only while it shows, so every opening reads storage afresh (012 FR-009, research R1). */}

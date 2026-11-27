@@ -9,9 +9,9 @@ import { initialStatus, reduceStatus } from '@/core/status/status';
 import { App } from '@/entrypoints/sidepanel/App';
 import { notesKey } from '@/entrypoints/sidepanel/notes-api';
 import { readChatMeeting } from '../../support/chat-meetings';
-import { storedMeeting, storedSegment } from '../../support/stored-meetings';
+import { storedCoachRecord, storedMeeting, storedSegment } from '../../support/stored-meetings';
 import { chatTurnView, fakeChatApi } from './fake-chat-api';
-import { fakeCoachApi } from './fake-coach-api';
+import { coachViewFixture, fakeCoachApi } from './fake-coach-api';
 import { fakeMeetingApi } from './fake-meeting-api';
 import { fakeNotesApi } from './fake-notes-api';
 import { fakeSettingsApi } from './fake-settings-api';
@@ -50,6 +50,7 @@ async function open(
     keys?: { anthropic: string | null; openai: string | null };
     /** 023: the panel's CoachApi, when the test is about Coach. */
     coach?: ReturnType<typeof fakeCoachApi>['api'];
+    transcripts?: ReturnType<typeof fakeTranscriptsApi>['api'];
   } = {},
 ) {
   const s = settings(opts.over, opts.keys);
@@ -67,7 +68,7 @@ async function open(
       meetings={meetings.api}
       chat={chat.api}
       notes={notes.api}
-      transcripts={fakeTranscriptsApi([]).api}
+      transcripts={opts.transcripts ?? fakeTranscriptsApi([]).api}
       {...(opts.coach ? { coach: opts.coach } : {})}
     />,
   );
@@ -281,3 +282,167 @@ describe('Coach on with Ask off: Settings (023 T021)', () => {
     expect(s.api.saveChatSettings).not.toHaveBeenCalled();
   });
 });
+
+// 023 T023 (FR-008 to FR-013; decisions 131, 132): with Ask off and Coach on the panel offers `Coach this call`, shows
+// the notes control while it is ticked, asks for the consent step whatever the reminder setting, starts with Coach, and
+// shows no element of Ask and asks the chat nothing.
+describe('Coach on with Ask off: the main view and Start (023 T023)', () => {
+  const MEET_URL = 'https://meet.google.com/abc-defg-hij';
+  const box = () => onMain().queryByRole<HTMLInputElement>('checkbox', { name: 'Coach this call' });
+  const CHECKLIST = { name: 'Discovery call', items: 12, importedAt: 1_780_000_000_000 };
+  const M2 = 'Coach works on Google Meet calls only.';
+
+  async function coachPanel(
+    over: Partial<Settings> = {},
+    opts: {
+      url?: string | null;
+      checklist?: typeof CHECKLIST | null;
+      keys?: { anthropic: string | null; openai: string | null };
+      meetings?: ReturnType<typeof fakeMeetingApi>;
+      transcripts?: ReturnType<typeof fakeTranscriptsApi>['api'];
+    } = {},
+  ) {
+    const meetings = opts.meetings ?? fakeMeetingApi(null);
+    meetings.setTabUrl(opts.url === undefined ? MEET_URL : opts.url);
+    const coach = fakeCoachApi(opts.checklist === null ? {} : { checklist: opts.checklist ?? CHECKLIST });
+    const f = await open({
+      over: { askEnabled: false, coach: { enabled: true }, ...over },
+      meetings,
+      coach: coach.api,
+      keys: opts.keys ?? { anthropic: 'wxyz', openai: 'abcd' },
+      ...(opts.transcripts ? { transcripts: opts.transcripts } : {}),
+    });
+    await onMain().findByRole('button', { name: 'Start' });
+    return { ...f, meetings, coach };
+  }
+
+  it('offers the box, unticked, with no Ask element; ticking it shows the notes control and nothing of Ask', async () => {
+    const { chat } = await coachPanel();
+    await waitFor(() => expect(box()).not.toBeNull());
+    expect(box()!.checked).toBe(false);
+    expect(onMain().queryByRole('button', { name: 'Add notes for the next meeting' })).toBeNull();
+    fireEvent.click(box()!);
+    expect(await onMain().findByRole('button', { name: 'Add notes for the next meeting' })).toBeTruthy();
+    expect(mainView().querySelector('.ask-area, .ask-dock')).toBeNull();
+    expect(onMain().queryByRole('textbox', { name: 'Question' })).toBeNull();
+    expect(onMain().queryByRole('button', { name: 'Ask' })).toBeNull();
+    expect(chat.api.ask).not.toHaveBeenCalled();
+    expect(chat.api.listTurns).not.toHaveBeenCalled();
+    fireEvent.click(box()!);
+    await waitFor(() => expect(onMain().queryByRole('button', { name: 'Add notes for the next meeting' })).toBeNull());
+  });
+
+  it('with the reminder setting off, Start shows the consent step and no reminder; nothing starts until it is confirmed', async () => {
+    const { meetings } = await coachPanel({ consentReminder: false });
+    await waitFor(() => expect(box()).not.toBeNull());
+    fireEvent.click(box()!);
+    fireEvent.click(onMain().getByRole('button', { name: 'Start' }));
+    const step = await screen.findByRole('alertdialog');
+    expect(step.textContent).toContain('During the call the transcript and your notes are sent to OpenAI.');
+    expect(screen.queryByText(/Tell everyone in the meeting that it is being transcribed/)).toBeNull();
+    expect(meetings.api.start).not.toHaveBeenCalled();
+    fireEvent.click(within(step).getByRole('button', { name: 'Cancel' }));
+    expect(meetings.api.start).not.toHaveBeenCalled();
+  });
+
+  it('confirming starts the meeting with Coach, Coach reads its record at once, and no Ask request is made', async () => {
+    // The record exists once the service worker has started the meeting; the panel reads it by the id Start returned.
+    const started = storedMeeting({ id: 'm-new', endedAt: null, endReason: null });
+    const transcripts = fakeTranscriptsApi([{ meeting: started, segments: [], coach: storedCoachRecord('m-new') }]);
+    const { meetings, coach, chat } = await coachPanel({ consentReminder: false }, { transcripts: transcripts.api });
+    coach.setView(coachViewFixture({ meetingId: 'm-new' }));
+    await waitFor(() => expect(box()).not.toBeNull());
+    fireEvent.click(box()!);
+    fireEvent.click(onMain().getByRole('button', { name: 'Start' }));
+    const step = await screen.findByRole('alertdialog');
+    fireEvent.click(within(step).getByRole('checkbox', { name: 'I asked, and they agreed' }));
+    fireEvent.click(within(step).getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(meetings.api.start).toHaveBeenCalledTimes(1));
+    const [language, coachArg] = meetings.api.start.mock.calls[0]!;
+    expect(language).toEqual({ kind: 'auto' });
+    expect(typeof coachArg?.confirmedAt).toBe('number');
+    expect(coachArg?.confirmedAt).toBeGreaterThan(0);
+    await waitFor(() => expect(coach.api.view).toHaveBeenCalledWith('m-new'));
+    expect(chat.api.ask).not.toHaveBeenCalled();
+    expect(chat.api.listTurns).not.toHaveBeenCalled();
+    expectNoAskArea();
+  });
+
+  it('with the box unticked Start is as before: no step, and the call carries no Coach', async () => {
+    const { meetings } = await coachPanel({ consentReminder: false });
+    await waitFor(() => expect(box()).not.toBeNull());
+    fireEvent.click(onMain().getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(meetings.api.start).toHaveBeenCalledTimes(1));
+    expect(meetings.api.start.mock.calls[0]).toEqual([{ kind: 'auto' }]);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('is not offered with the setting off, with no checklist, or with no key for the chat provider', async () => {
+    await coachPanel({ coach: { enabled: false } });
+    expect(box()).toBeNull();
+    cleanup();
+    await coachPanel({}, { checklist: null });
+    await waitFor(() => expect(settingsLoaded()).toBe(true));
+    expect(box()).toBeNull();
+    cleanup();
+    await coachPanel({}, { keys: { anthropic: 'wxyz', openai: null } });
+    await waitFor(() => expect(settingsLoaded()).toBe(true));
+    expect(box()).toBeNull();
+  });
+
+  it('on a tab that is not a Meet call the box is disabled and says why; when the address cannot be read it is enabled', async () => {
+    const { meetings } = await coachPanel({}, { url: 'https://example.com/' });
+    await waitFor(() => expect(box()?.disabled).toBe(true));
+    expect(onMain().getByText(M2)).toBeTruthy();
+    act(() => meetings.setTabUrl(MEET_URL));
+    await waitFor(() => expect(box()?.disabled).toBe(false));
+    expect(onMain().queryByText(M2)).toBeNull();
+    act(() => meetings.setTabUrl(null));
+    await waitFor(() => expect(box()?.disabled).toBe(false));
+    expect(onMain().queryByText(M2)).toBeNull();
+  });
+
+  it('a running meeting with Coach shows its notes control with Ask off; without a coach record it shows none', async () => {
+    const meetings = fakeMeetingApi(null);
+    let emit: (e: unknown) => void = () => undefined;
+    meetings.api.connect.mockImplementation((onEvent: (e: unknown) => void, onDisconnect: () => void) => {
+      emit = onEvent;
+      queueMicrotask(onDisconnect);
+      return () => undefined;
+    });
+    const { notes } = await coachPanel({}, { meetings });
+    const running = storedMeeting({ id: 'live', endedAt: null, endReason: null });
+    notes.api.get.mockImplementation((target) =>
+      Promise.resolve(
+        target.kind === 'meeting' && target.meetingId === 'live'
+          ? { name: 'agenda.md', source: 'file' as const }
+          : null,
+      ),
+    );
+    const status = reduceStatus(initialStatus(), { type: 'capture', state: 'starting' });
+    const snapshot = (coachView?: ReturnType<typeof coachViewFixture>) =>
+      act(() =>
+        emit({
+          type: 'live/snapshot',
+          meeting: running,
+          segments: [storedSegment('live', 0, { text: 'Running line.' })],
+          partials: [],
+          status,
+          ...(coachView ? { coach: coachView } : {}),
+        }),
+      );
+    snapshot();
+    expect(onMain().getByText('Running line.')).toBeTruthy();
+    expect(onMain().queryByRole('button', { name: /notes/i })).toBeNull();
+    snapshot(coachViewFixture({ meetingId: 'live' }));
+    expect(await onMain().findByRole('button', { name: 'Notes: agenda.md' })).toBeTruthy();
+    expectNoAskArea();
+  });
+});
+
+const settingsLoaded = () => document.querySelector('.settings-screen') !== null;
+/** The Ask area and its dock, whatever else is on the main view. */
+function expectNoAskArea() {
+  expect(mainView().querySelector('.ask-area, .ask-dock')).toBeNull();
+  expect(onMain().queryByRole('textbox', { name: 'Question' })).toBeNull();
+}

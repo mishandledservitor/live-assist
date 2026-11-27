@@ -7,6 +7,13 @@ export function providerName(provider: string): string {
   return provider === 'anthropic' ? 'Anthropic' : 'OpenAI';
 }
 
+/** S9 and S10 (contracts/coach-ui.md): what Coach is missing, in the words of the Settings group; null when nothing is. */
+export function coachNeedsLine(missing: 'checklist' | 'key' | null, provider: string): string | null {
+  if (missing === 'checklist') return 'Add a checklist to use Coach.';
+  if (missing === 'key') return `Add a ${providerName(provider)} key to use Coach.`;
+  return null;
+}
+
 export interface PauseLine {
   text: string;
   /** The line has a `Try again` button. */

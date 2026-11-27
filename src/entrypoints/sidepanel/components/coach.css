@@ -117,3 +117,21 @@
 .coach-suggestion {
   margin: 6px 0 2px;
 }
+
+/* `Coach this call` (023 M1) sits with the notes control; the header is one line at 320 px, so when the box is there the
+   header may wrap and the box takes the line below the other controls. */
+.panel-header:has(.coach-switch) {
+  flex-wrap: wrap;
+}
+
+.coach-switch {
+  order: 1;
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The running meeting's notes control with Ask off (023 FR-010). */
+.coach-notes {
+  margin: 4px 0;
+}

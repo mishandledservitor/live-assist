@@ -994,6 +994,11 @@ describe('Keep strings: captions download (K44, 013)', () => {
         'Cancel',
         'Consent reminder',
         'Escape',
+        // 023's consent step (contracts/coach-ui.md C1 to C3, decision 132); T028 records them in the copy review with K51.
+        'Ask everyone in the meeting before you start: the call is transcribed and read by AI. Their voices are sent to ElevenLabs. During the call the transcript and your notes are sent to ',
+        '. The transcript is kept on this computer.',
+        'I asked, and they agreed',
+        'Start',
       ],
       'src/entrypoints/sidepanel/components/DeleteTranscript.tsx': [
         'Delete this transcript permanently? It cannot be recovered.',

@@ -13,8 +13,16 @@ export function fakeMeetingApi(
   // 012: the main view was cleared, so no stored meeting shows on it until the next Start.
   let cleared = false;
   const clearedListeners = new Set<() => void>();
+  // 023: the active tab's address; null is a panel that cannot read it (research R16).
+  let tabUrl: string | null = null;
+  const tabListeners = new Set<() => void>();
   const api = {
-    start: vi.fn((_language: unknown) => Promise.resolve(startResult)),
+    start: vi.fn((_language: unknown, _coach?: { confirmedAt: number }) => Promise.resolve(startResult)),
+    activeTabUrl: vi.fn(() => Promise.resolve(tabUrl)),
+    onActiveTabChanged: vi.fn((listener: () => void) => {
+      tabListeners.add(listener);
+      return () => void tabListeners.delete(listener);
+    }),
     stop: vi.fn(() => Promise.resolve({ ok: true as const })),
     deleteMeeting: vi.fn((_id: string) => Promise.resolve()),
     // 013: the stored meeting's kept caption turns, read at a download.
@@ -46,6 +54,11 @@ export function fakeMeetingApi(
     api,
     failNextStart(result: StartResult) {
       startResult = result;
+    },
+    /** 023: what the active tab's address reads as from now on; the panel is told that the tab changed. */
+    setTabUrl(url: string | null) {
+      tabUrl = url;
+      for (const listener of tabListeners) listener();
     },
     /** 012: what `latestStored` hides (true) or shows (false) from now on, without telling the panel. */
     setCleared(value: boolean) {

@@ -50,6 +50,49 @@ describe('createMeetingApi', () => {
     expect(sendCommand).toHaveBeenCalledWith({ type: 'meeting/start', tabId: 7, language: { kind: 'auto' } });
   });
 
+  it('starts with Coach: the confirmation travels in the command, and without it nothing of Coach does (023 FR-012)', async () => {
+    const { api, sendCommand } = setup();
+    await api.start({ kind: 'auto' }, { confirmedAt: 1_780_000_000_000 });
+    expect(sendCommand).toHaveBeenLastCalledWith({
+      type: 'meeting/start',
+      tabId: 7,
+      language: { kind: 'auto' },
+      coach: { confirmedAt: 1_780_000_000_000 },
+    });
+    await api.start({ kind: 'auto' });
+    expect(sendCommand).toHaveBeenLastCalledWith({ type: 'meeting/start', tabId: 7, language: { kind: 'auto' } });
+  });
+
+  it('passes the two coach start errors through, and no other unknown error', async () => {
+    for (const error of ['coach-unavailable', 'coach-not-meet'] as const) {
+      const { api } = setup({ sendCommand: () => Promise.resolve({ ok: false, error }) });
+      expect(await api.start({ kind: 'auto' }, { confirmedAt: 5 })).toEqual({ ok: false, error });
+    }
+    const { api } = setup({ sendCommand: () => Promise.resolve({ ok: false, error: 'something-else' }) });
+    expect(await api.start({ kind: 'auto' })).toEqual({ ok: false, error: 'offscreen-failed' });
+  });
+
+  it('reads the active tab address when it can (R16): the address, or null', async () => {
+    expect(
+      await setup({ activeTabUrl: () => Promise.resolve('https://meet.google.com/abc-defg-hij') }).api.activeTabUrl(),
+    ).toBe('https://meet.google.com/abc-defg-hij');
+    expect(await setup({ activeTabUrl: () => Promise.resolve(undefined) }).api.activeTabUrl()).toBeNull();
+    expect(await setup({ activeTabUrl: () => Promise.reject(new Error('no tab')) }).api.activeTabUrl()).toBeNull();
+    expect(await setup().api.activeTabUrl()).toBeNull();
+  });
+
+  it('passes the active-tab change listener to the browser, and returns its unsubscriber', () => {
+    const off = vi.fn();
+    const subscribe = vi.fn((_l: () => void) => off);
+    const { api } = setup({ onActiveTabChanged: subscribe });
+    const listener = vi.fn();
+    const stop = api.onActiveTabChanged(listener);
+    expect(subscribe).toHaveBeenCalledWith(listener);
+    stop();
+    expect(off).toHaveBeenCalled();
+    expect(setup().api.onActiveTabChanged(listener)).toBeTypeOf('function');
+  });
+
   it('passes start errors through, including the running tab title', async () => {
     const { api } = setup({
       sendCommand: () => Promise.resolve({ ok: false, error: 'already-running', runningTabTitle: 'Sync' }),
