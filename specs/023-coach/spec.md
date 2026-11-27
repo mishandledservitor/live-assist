@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-26
 
-**Status**: Draft (decisions 122-130); red-teamed twice, 2026-11-26 (the last two sections; two rounds is the limit). Two points are open for the owner ("Open, for the owner"); point 1 was answered on 2026-11-27 (decision 130)
+**Status**: Draft (decisions 122-132); red-teamed twice, 2026-11-26 (the last two sections; two rounds is the limit). All three points for the owner ("Open, for the owner") are answered: point 1 on 2026-11-27 (decision 130), points 2 and 3 on 2026-11-27 (decisions 131 and 132)
 
 **Input**: Owner, 2026-11-26, relayed, after reading the two proof runs of 022: "Yes, build it with the two fixes". Before that, the same day, on the model: "Cool, switch to sol". This feature builds the product around the core that 022 proved: the switch, the screen, the stored record and the calls to the provider. It reuses `src/core/coach/` as proven and changes it only where this spec says so.
 
@@ -54,11 +54,11 @@ No quote from the owner covers these. They are how this spec reads what he appro
 
 ### Open, for the owner
 
-Three of the readings changed a standing rule of this repo. Point 1 has been answered (below); points 2 and 3 are still OPEN, and the tasks that depend on them (T021, T023) do not start until he has answered them (T036).
+Three of the readings changed a standing rule of this repo. All three are answered (T036). His words are quoted as relayed; the rulings that follow from them are the spec's author's and stay open to him.
 
 1. **ANSWERED, 2026-11-27: may Coach use a different provider from Ask at the same time?** The owner, relayed: "(b) Coach uses Ask's provider". No. Coach has no provider of its own: one meeting's transcript goes to one provider, the user's selected chat provider (the chat provider setting), so Constitution I stands unamended on this point and no change to its wording is needed. Rulings that follow from it, by the spec's author and open to the owner (decision 130): the provider is read at every send and never kept for the meeting, so a change of the chat provider mid-meeting sends the next request to the new one, after the same checks; Coach's model is still not the user's choice and not Ask's chosen model (`gpt-6.1-sol` on OpenAI whatever model Ask is set to, decision 122; the chat default on Anthropic). "Ask's provider" means the chat provider setting whether or not Ask is on.
-2. **OPEN: may 017 FR-003 and FR-004 and 003 FR-016 be amended so Coach works with Ask off?** They are amended on this branch (decision 128). If no, Coach needs Ask on, and the three amendments are reverted.
-3. **OPEN: is the consent reminder forced on while Coach is ticked, whatever the user's setting?** Constitution I lets the user turn the reminder off; 001 FR-007 is amended on this branch (decision 126 covers asking first, not this). If no, the confirmation needs another place before Start.
+2. **ANSWERED, 2026-11-27: may 017 FR-003 and FR-004 and 003 FR-016 be amended so Coach works with Ask off?** The owner, relayed: "(a) Two switches, both off by default". Coach and Ask each have their own switch in Settings, each off by default, and Coach works with Ask off. The amendments to 017 FR-003 and FR-004 and 003 FR-016 stand (decision 131). Ruling that follows, by the spec's author and open to the owner (decision 131): with Ask off and Coach on, the provider choice and its key block (the existing controls and strings) are reachable in Settings whenever Ask or Coach is on, so the user can see and change the chat provider Coach uses; with both off, Settings and the panel are exactly as before this feature.
+3. **ANSWERED, 2026-11-27: is the consent reminder forced on while Coach is ticked, whatever the user's setting?** The owner, relayed: "(b) Leave it to the setting". No. The user's reminder setting is respected, as Constitution I says, and the amendment to 001 FR-007 that forced the reminder is reverted (decision 132). The confirmation that the other party agreed has its own place before Start: a consent step shown whenever `Coach this call` is ticked, whatever the reminder setting, with the wording of contracts/coach-ui.md C1 to C3. Without that confirmation Coach does not start for the meeting (FR-012, FR-062 unchanged). Ruling that follows, by the spec's author and open to the owner (decision 132): when Coach is ticked there is one dialog, the consent step, not the reminder and then the step; the reminder setting decides only whether the ordinary reminder is shown for a meeting without Coach.
 
 ### Session 2026-11-26 (decided without the owner; each can be overruled, and each is listed in decision 129)
 
@@ -99,7 +99,7 @@ The user is about to run a call on Google Meet. They tick `Coach this call`, pre
 
 ### User Story 2 - Nothing is sent before they agree, and the user can see and stop what is sent (Priority: P1)
 
-The user asks the other party before pressing Start. Start with Coach ticked always shows the reminder, says what will be sent to which provider, and will not start until the user ticks one line confirming that they asked and the other party agreed. While the call runs, the status line says Coach is on and which provider receives the lines, the strip shows how many requests have been answered out of the limit, and one tick box turns it off.
+The user asks the other party before pressing Start. Start with Coach ticked always shows the consent step (whatever the reminder setting), says what will be sent to which provider, and will not start until the user ticks one line confirming that they asked and the other party agreed. While the call runs, the status line says Coach is on and which provider receives the lines, the strip shows how many requests have been answered out of the limit, and one tick box turns it off.
 
 **Why this priority**: it is the condition the owner's rulings on background sending rest on (114, 115, 126).
 
@@ -107,8 +107,8 @@ The user asks the other party before pressing Start. Start with Coach ticked alw
 
 **Acceptance Scenarios**:
 
-1. **Given** `Coach this call` is ticked and the consent reminder is turned off in Settings, **When** the user presses Start, **Then** the reminder is shown anyway, naming the provider that will receive the transcript and the notes during the call.
-2. **Given** the reminder is shown with Coach ticked, **When** the confirmation line is not ticked, **Then** its Start button is disabled; Cancel starts nothing and sends nothing.
+1. **Given** `Coach this call` is ticked and the consent reminder is turned off in Settings, **When** the user presses Start, **Then** no reminder is shown, but the consent step is, naming the provider that will receive the transcript and the notes during the call.
+2. **Given** the consent step is shown with Coach ticked, **When** the confirmation line is not ticked, **Then** its Start button is disabled; Cancel starts nothing and sends nothing.
 3. **Given** the confirmation is ticked and the meeting starts, **When** the record is read, **Then** it holds the time of the confirmation, and the transcript-notice point rests on it.
 4. **Given** a running meeting with Coach on, **When** the user looks at the status line and the strip, **Then** they show that Coach is on, the provider's name and `n of 360`.
 5. **Given** a running meeting with Coach on, **When** the user unticks `Coach` in the strip, **Then** a request in flight is abandoned and its answer discarded, no further request is made, and the status line says Coach is off.
@@ -198,7 +198,7 @@ After Stop the strip shows what was done and when, what was not, the slips, the 
 
 ### User Story 7 - Set Coach up, with or without Ask (Priority: P2)
 
-In Settings the user turns Coach on, enters the chat provider's key if it is not saved, and imports a checklist file. There is no provider choice in Coach's group: Coach uses the chat provider. Ask can be off the whole time (open point 2).
+In Settings the user turns Coach on, enters the chat provider's key if it is not saved, and imports a checklist file. There is no provider choice in Coach's group: Coach uses the chat provider. Ask can be off the whole time (point 2, answered).
 
 **Why this priority**: without it nobody reaches story 1; it is P2 only because it is done once.
 
@@ -207,7 +207,7 @@ In Settings the user turns Coach on, enters the chat provider's key if it is not
 **Acceptance Scenarios**:
 
 1. **Given** a fresh install, **When** the user opens Settings, **Then** a Coach group shows one tick box, unticked, and nothing else of Coach is on any screen.
-2. **Given** the box is ticked, **When** the group is drawn, **Then** it shows the chat provider's key field, what that provider keeps, and the checklist control, and no provider choice; with no key or no checklist it says which is missing.
+2. **Given** the box is ticked, **When** the group is drawn, **Then** the checklist control is shown and, with no key or no checklist, the group says which is missing; the chat provider choice, its key field and what that provider keeps are shown under Questions whether Ask is on or off (decision 131), and the Coach group has no provider choice of its own.
 3. **Given** a file that `parseChecklist` refuses, **When** it is imported, **Then** every problem is listed, nothing is stored and an earlier checklist stays.
 4. **Given** a valid file, **When** it is imported, **Then** the group shows its name, the number of points and the date, and `Coach this call` is offered on the main view.
 5. **Given** Ask is off and Coach is set up, **When** the user ticks `Coach this call`, **Then** the notes control is shown, a meeting with Coach sends its requests, and no element of Ask appears.
@@ -260,7 +260,7 @@ The provider is down, slow, refuses the key or answers with something unreadable
 **Setting up**
 
 - **FR-001**: Settings MUST have a Coach group with one tick box that turns Coach on and off, off by default. While it is off, no element of Coach appears outside that group, no coach request is made and no beat runs.
-- **FR-002**: While Coach's setting is on, the group MUST show: the key field of the chat provider (the provider Ask uses; decision 130), what that provider keeps (the same disclosure Ask shows), and the checklist control. It MUST show no provider choice. This MUST hold whether Ask is on or off (decision 128; open point 2).
+- **FR-002**: While Coach's setting is on, the group MUST show the checklist control and, when one is missing, say whether the checklist or the key is. The chat provider choice (the existing `Answers from` control), the key field of the chat provider (the provider Ask uses; decision 130) and what that provider keeps (the same disclosure Ask shows) MUST be reachable in Settings whenever Ask or Coach is on, whether or not the other is, with the existing controls and strings and shown once (under Questions; decision 131). Coach's group has no provider choice of its own and Coach has no model choice (the model list stays with Ask).
 - **FR-003**: A chat key MUST still be stored once per provider (003): the key shown in Coach's group is the chat provider's key, the one Ask uses. Coach adds no second credential and no provider choice (decision 130).
 - **FR-004**: Coach MUST use its default model for the chat provider (`gpt-6.1-sol` on OpenAI, decision 122, even when Ask is set to another OpenAI model; the chat default on Anthropic) and MUST offer no model choice.
 - **FR-005**: Importing a checklist MUST accept one `.json` file of at most 100,000 characters, validate it, and either store it whole or refuse it showing every problem found; a refused file changes nothing. On top of the format's rules, a file with more than 100 points, more than 100 never-say entries, or a pattern longer than 200 characters MUST be refused, and so MUST a file with a pattern that does not finish within 100 ms on each of the import's stress inputs (FR-058). No pattern MUST be run in the service worker at import.
@@ -272,7 +272,7 @@ The provider is down, slow, refuses the key or answers with something unreadable
 - **FR-008**: While Coach is available and no meeting runs, the main view MUST show a tick box `Coach this call` beside the notes control. It MUST be unticked whenever the panel opens and after every meeting; the choice is never remembered.
 - **FR-009**: Coach MUST be offered only for a Google Meet call (decision 118): when the active tab is not one, the box is disabled and one line says why. The service worker MUST refuse a start with Coach whose tab is not a Meet call, or when Coach is not available, and start nothing.
 - **FR-010**: While the box is ticked, and for a running meeting with Coach, the notes control MUST be shown even when Ask is off (017 FR-002 as amended).
-- **FR-011**: Pressing Start with the box ticked MUST always show the consent reminder, whatever the reminder setting. It MUST say that the transcript and the notes are sent to the named provider during the call, and MUST hold one tick box by which the user confirms that they asked and the other party agreed. Its Start button MUST stay disabled until that box is ticked. Cancelling starts nothing.
+- **FR-011**: Pressing Start with the box ticked MUST always show the consent step (contracts/coach-ui.md C1 to C3), whatever the reminder setting: the user's reminder setting is respected and is not forced on (owner, 2026-11-27, decision 132). With Coach ticked the one dialog is the consent step, not the ordinary reminder followed by the step. It MUST say that the transcript and the notes are sent to the named provider during the call, and MUST hold one tick box by which the user confirms that they asked and the other party agreed. Its Start button MUST stay disabled until that box is ticked. Cancelling starts nothing.
 - **FR-012**: No coach request MUST be made for a meeting without that confirmation. The confirmation's time MUST be stored in the meeting's coach record. When the checklist has a transcript-notice entry, in the extension its point is ticked by the confirmation and by nothing else: not by a line, not by the local check and not by an answer (decision 126; amends 022 FR-003 to FR-005, where the local check still ticks it in the replay harness).
 - **FR-013**: Coach MUST NOT be switchable on for a meeting that started without it.
 - **FR-014**: After the confirmation at Start, a match of the transcript question during the call MUST NOT by itself switch Coach off, hold it or show anything. Only this sequence acts: a settled line of the user that matches the checklist's consent patterns, and then the next settled line of a named other party holding a plain no and no plain yes. Coach then holds its requests and the strip asks the user with `They agreed` and `They declined`. `They declined` turns Coach off for the rest of the meeting (it cannot be turned on again, and the strip shows one line telling the user to press Stop); `They agreed` ends the hold and that exchange is not asked about again. Any other answer leaves Coach as it was. The check uses no model and no network. (The design's "a no heard there still switches the coach off" is kept as: a no stops the sending at once, and the user's word makes it final.)
@@ -421,7 +421,7 @@ Three must-fixes and five should-fixes, all accepted.
 **Should-fix**
 
 4. *Where the figures come from* is now stated: both columns are the second run, on the instruction of `a322e66`, firm labels. Decision 122 and task T030 say the same.
-5. *The plan's readings were listed as owner rulings.* Decisions 116, 124, 125, 127 and 128 are now under "The plan's readings, awaiting the owner", and three points are OPEN for him, with a task that holds the work that depends on them (T036).
+5. *The plan's readings were listed as owner rulings.* Decisions 116, 124, 125, 127 and 128 are now under "The plan's readings, awaiting the owner", and three points were OPEN for him, with a task that held the work that depends on them (T036; all three answered 2026-11-27).
 6. *Orphaned records* are closed when the next meeting begins, never at service-worker start-up, which happens mid-meeting by design (FR-050, FR-051; research R8; tasks T014, T017).
 7. *Failures and the limit*: retries back off, an abandoned request does not count, failed requests do not use the limit, and ten failures or five unreadable answers in a row wait for the user (FR-026, FR-046, FR-048; tightened in round 2).
 8. *A closed record* still takes "dealt with" and a slip dismissal, and nothing else (FR-040).

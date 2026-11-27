@@ -8,7 +8,7 @@ Every string here is a working label. Each goes through the copy review before i
 |---|---|
 | Settings screen | one group, `Coach`, after `Questions` |
 | Main view, before Start | a tick box beside the notes control; one line when the tab is not a Meet call |
-| The consent reminder at Start | a variant with the provider named and a confirmation box |
+| The consent step at Start | one dialog with the provider named and a confirmation box, whenever Coach is ticked |
 | Main view, status line | one dot, `Coach` |
 | Main view, between the status line and the transcript | the strip |
 | Transcripts screen, single-meeting view | one secondary button, `Download coach record` |
@@ -21,7 +21,7 @@ Nothing else changes. With Coach's setting off, only the Settings group's tick b
 |---|---|---|
 | S1 | `Coach` | group heading |
 | S2 | `Follow a checklist during the call` | the tick box |
-| S3 | (removed 2026-11-27) | Coach's group has no provider choice: Coach uses the chat provider (decision 130). The id is not reused |
+| S3 | (removed 2026-11-27) | Coach's group has no provider choice of its own: Coach uses the chat provider (decision 130). The existing `Answers from` control under Questions is shown whenever Ask or Coach is on (decision 131). The id is not reused |
 | S4 | `Checklist` | heading over the import control |
 | S5 | `Import checklist` | button, no checklist stored |
 | S6 | `{name} · {n} points · imported {date}` | a checklist is stored |
@@ -30,7 +30,7 @@ Nothing else changes. With Coach's setting off, only the Settings group's tick b
 | S9 | `Add a checklist to use Coach.` | setting on, no checklist |
 | S10 | `Add a {provider} key to use Coach.` | setting on, no key for the chat provider |
 
-The key field is the existing `KeyBlock` for the chat provider and the retention text the existing `ChatRetention`, closed by default (018). `ChatRetention`'s text gains one sentence per provider, in setup and Settings (FR-052):
+The key field is the existing `KeyBlock` for the chat provider and the retention text the existing `ChatRetention`, closed by default (018). They sit under Questions with the existing `Answers from` control, shown once whenever Ask or Coach is on (decision 131); the model list stays with Ask. `ChatRetention`'s text gains one sentence per provider, in setup and Settings (FR-052):
 
 | Id | String |
 |---|---|
@@ -47,9 +47,9 @@ The validator's error texts (S12, the set in `src/core/coach/checklist.ts` plus 
 
 While M1 is ticked the notes control is shown even with Ask off.
 
-## The reminder at Start, with Coach ticked
+## The consent step at Start, with Coach ticked
 
-Shown whatever the reminder setting. Same dialog element as today (`role="alertdialog"`).
+Shown whenever `Coach this call` is ticked, whatever the reminder setting: the reminder setting is left to the user (owner, 2026-11-27, decision 132). With Coach ticked this is the one dialog Start shows, in place of the ordinary reminder, not before or after it. Same dialog element as today (`role="alertdialog"`).
 
 | Id | String |
 |---|---|
@@ -57,7 +57,7 @@ Shown whatever the reminder setting. Same dialog element as today (`role="alertd
 | C2 | `I asked, and they agreed` (tick box). This is the user's own statement: the extension did not hear it, and every place that reports it says who confirmed (the record file's fourth line). |
 | C3 | `Start` (disabled until C2 is ticked), `Cancel` |
 
-Without Coach the reminder is unchanged.
+Without Coach the reminder is unchanged and follows the setting.
 
 ## Status line
 
