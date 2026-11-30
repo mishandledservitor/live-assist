@@ -10,10 +10,13 @@ import {
   planKeyterms,
 } from '../../../core/settings/keyterms';
 import { MAX_USER_NAME_LENGTH, validateUserName, type Settings as SettingsData } from '../../../core/settings/schema';
+import type { CoachChecklistInfo } from '../../../core/messaging/protocol';
 import type { SettingsPatch } from '../../../storage/panel-settings-store';
 import { KEY_ERROR_MESSAGES } from '../key-messages';
+import type { CoachApi } from '../coach-api';
 import type { LoadedSettings, SettingsApi } from '../settings-api';
 import { ChatSettings } from './ChatSettings';
+import { CoachSettings } from './CoachSettings';
 import { KeyBlock } from './KeyBlock';
 import { RememberedNames } from './RememberedNames';
 import { RetentionNotice } from './RetentionNotice';
@@ -24,6 +27,10 @@ export interface SettingsProps {
   onChange: (loaded: LoadedSettings) => void;
   /** 006: the ElevenLabs account section, placed after the key (contracts/panel-ui.md). */
   account?: ReactNode;
+  /** 023: the Coach group; absent, Settings is as before. */
+  coach?: CoachApi | undefined;
+  /** 023: the stored checklist changed here (imported, replaced or removed). */
+  onChecklist?: ((info: CoachChecklistInfo) => void) | undefined;
 }
 
 const NAME_ERRORS = {
@@ -36,7 +43,7 @@ const FLAG_TEXT = {
   'too-many': `is over the ${MAX_KEYTERMS}-term limit`,
 } as const;
 
-export function Settings({ api, loaded, onChange, account }: SettingsProps) {
+export function Settings({ api, loaded, onChange, account, coach, onChecklist }: SettingsProps) {
   const [settings, setSettings] = useState<SettingsData>(loaded.settings);
   const [keyHint, setKeyHint] = useState<string | null>(loaded.keyHint);
   const [chatKeyHints, setChatKeyHints] = useState(loaded.chatKeyHints);
@@ -214,8 +221,26 @@ export function Settings({ api, loaded, onChange, account }: SettingsProps) {
             setSettings((s) => ({ ...s, askEnabled }));
             void save({ askEnabled });
           }}
+          coachEnabled={coach !== undefined && settings.coach.enabled}
         />
       </section>
+
+      {coach && (
+        <section aria-labelledby="settings-coach" className="settings-group">
+          <CoachSettings
+            api={coach}
+            headingId="settings-coach"
+            enabled={settings.coach.enabled}
+            onEnabled={(enabled) => {
+              setSettings((s) => ({ ...s, coach: { enabled } }));
+              void save({ coach: { enabled } });
+            }}
+            provider={settings.chat.provider}
+            keyHint={chatKeyHints[settings.chat.provider]}
+            onChecklist={onChecklist}
+          />
+        </section>
+      )}
     </>
   );
 }

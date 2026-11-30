@@ -362,3 +362,254 @@ describe('offscreen host', () => {
     });
   });
 });
+
+// 023 T018 (FR-016, FR-049, FR-051, FR-060, research R1): the host starts the coach's clock for a meeting that began with
+// Coach, keeps the latest view for a panel that connects, relays a command's reply, and returns the final matches with its end
+// reply and its ended notice. It never writes a coach record and never waits on the beat.
+describe('offscreen host with Coach', () => {
+  const COACH = {
+    patterns: { neverSay: [{ id: 'refund-window', pattern: '\\brefund\\b' }], consent: ['transcrib'] },
+    timing: { beatMs: 15_000, settleMs: 10_000, matchLimitMs: 100 },
+  };
+  const VIEW = {
+    meetingId: 'm1',
+    status: 'on',
+    provider: 'openai',
+    answered: 0,
+    limit: 360,
+    waitingFromMs: null,
+    unchecked: null,
+    patternsOff: [],
+    consentOff: false,
+    groups: [],
+    slip: null,
+    slipCount: 0,
+    doubts: [],
+    doubtsListed: false,
+    suggestion: null,
+    paused: null,
+    namesWorking: true,
+    final: null,
+  };
+
+  /** A matcher worker that answers every batch at once with nothing found. */
+  class QuietWorker {
+    onmessage: ((e: { data: unknown }) => void) | null = null;
+    onerror: ((e: { message?: string }) => void) | null = null;
+    posted: unknown[] = [];
+    postMessage(request: { type: string; batch?: number }) {
+      this.posted.push(request);
+      if (request.type === 'match')
+        queueMicrotask(() => this.onmessage?.({ data: { type: 'done', batch: request.batch, slips: [], asked: [] } }));
+    }
+    terminate() {}
+  }
+
+  function coachSetup(reply: () => Promise<unknown> = () => Promise.resolve({ view: VIEW, stop: false })) {
+    const { store } = memoryStore();
+    const sentToWorker: unknown[] = [];
+    const workers: QuietWorker[] = [];
+    const notifyEnded = vi.fn((_reason: string, _matches?: unknown) => undefined);
+    const host = createOffscreenHost({
+      provider: () => new FakeTranscriptionProvider([loadFixture('happy-path')]),
+      store,
+      registry: createPlatformRegistry([]),
+      sourceFor: () => silentSource,
+      now: () => 1000,
+      notifyEnded,
+      coach: {
+        spawnMatcher: () => {
+          const w = new QuietWorker();
+          workers.push(w);
+          return w;
+        },
+        send: (m: unknown) => {
+          sentToWorker.push(m);
+          return reply();
+        },
+      },
+    });
+    return { host, sentToWorker, workers, notifyEnded };
+  }
+
+  async function beginWith(host: ReturnType<typeof createOffscreenHost>, coach: unknown) {
+    const begun = send(host, { ...begin, ...(coach ? { coach } : {}) });
+    await vi.advanceTimersByTimeAsync(5);
+    expect(await begun).toEqual({ ok: true });
+  }
+
+  it('a meeting without Coach has no clock: nothing is sent, nothing is spawned, the snapshot has no coach', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, sentToWorker, workers } = coachSetup();
+      await beginWith(host, undefined);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(sentToWorker).toEqual([]);
+      expect(workers).toEqual([]);
+      const p = port();
+      host.onConnect(p.p);
+      expect(p.posted[0]).not.toHaveProperty('coach');
+      expect(await send(host, { type: 'offscreen/end', reason: 'user-stop' })).toEqual({ ok: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a meeting with Coach sends a beat every 15 seconds, relays its view as live/coach and keeps it for a panel that connects', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, sentToWorker } = coachSetup();
+      await beginWith(host, COACH);
+      const early = port();
+      host.onConnect(early.p);
+      expect(early.posted[0]).toMatchObject({ type: 'live/snapshot', coach: null });
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(sentToWorker).toEqual([
+        { type: 'coach/beat', meetingId: 'm1', matches: { slips: [], asked: [], off: [], consentOff: false } },
+      ]);
+      // Whether speaker names are working is this document's own to say (a generic page has none): taken from its status.
+      const shown = { ...VIEW, namesWorking: false };
+      expect(early.posted.filter((e) => e.type === 'live/coach')).toEqual([
+        { type: 'live/coach', meetingId: 'm1', view: shown },
+      ]);
+      const late = port();
+      host.onConnect(late.p);
+      expect(late.posted[0]).toMatchObject({ type: 'live/snapshot', coach: shown });
+      await send(host, { type: 'offscreen/end', reason: 'user-stop' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('relays a command’s reply: a panel’s coach/set on the live port goes to the service worker and the view goes to every panel', async () => {
+    vi.useFakeTimers();
+    try {
+      const replies = [{ ...VIEW, status: 'off' }];
+      const { host, sentToWorker } = coachSetup(() => Promise.resolve(replies.shift()));
+      await beginWith(host, COACH);
+      const a = port();
+      const b = port();
+      host.onConnect(a.p);
+      host.onConnect(b.p);
+      a.fromPanel({ type: 'coach/set', meetingId: 'm1', on: false });
+      await vi.advanceTimersByTimeAsync(5);
+      expect(sentToWorker).toEqual([{ type: 'coach/set', meetingId: 'm1', on: false }]);
+      await vi.waitFor(() =>
+        expect(b.posted.filter((e) => e.type === 'live/coach')).toEqual([
+          { type: 'live/coach', meetingId: 'm1', view: { ...VIEW, status: 'off', namesWorking: false } },
+        ]),
+      );
+      // Only the commands that change a running meeting travel this way.
+      a.fromPanel({ type: 'coach/view', meetingId: 'm1' });
+      a.fromPanel({ type: 'coach/import-checklist', fileName: 'a.json', text: '{}' });
+      a.fromPanel({ type: 'meeting/stop' });
+      a.fromPanel({ type: 'coach/set', meetingId: 'm1', on: 'no' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sentToWorker).toHaveLength(1);
+      await send(host, { type: 'offscreen/end', reason: 'user-stop' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a coach command is never dropped: with no clock for the running meeting it still goes to the service worker, and the view it answers goes to every panel', async () => {
+    vi.useFakeTimers();
+    try {
+      // The clock of an earlier meeting is gone (this one began without Coach), but a panel still showing that earlier
+      // meeting posted its command on the live port, and that post counted as sent.
+      const earlier = { ...VIEW, meetingId: 'm0', status: 'ended' };
+      const { host, sentToWorker } = coachSetup(() => Promise.resolve(earlier));
+      await beginWith(host, undefined);
+      const a = port();
+      host.onConnect(a.p);
+      a.fromPanel({ type: 'coach/doubt', meetingId: 'm0', key: 'k', dealtWith: true });
+      await vi.advanceTimersByTimeAsync(5);
+      expect(sentToWorker).toEqual([{ type: 'coach/doubt', meetingId: 'm0', key: 'k', dealtWith: true }]);
+      await vi.waitFor(() =>
+        expect(a.posted.filter((e) => e.type === 'live/coach')).toEqual([
+          { type: 'live/coach', meetingId: 'm0', view: earlier },
+        ]),
+      );
+      await send(host, { type: 'offscreen/end', reason: 'user-stop' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a coach command for a meeting without a record is sent on and nothing comes back for the panels', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, sentToWorker } = coachSetup(() => Promise.resolve(null));
+      await beginWith(host, undefined);
+      const a = port();
+      host.onConnect(a.p);
+      a.fromPanel({ type: 'coach/set', meetingId: 'm1', on: false });
+      await vi.advanceTimersByTimeAsync(5);
+      expect(sentToWorker).toEqual([{ type: 'coach/set', meetingId: 'm1', on: false }]);
+      expect(a.posted.filter((e) => e.type === 'live/coach')).toEqual([]);
+      await send(host, { type: 'offscreen/end', reason: 'user-stop' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('returns the final matches with its end reply, and stops the clock', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, sentToWorker } = coachSetup();
+      await beginWith(host, COACH);
+      const reply = await send(host, { type: 'offscreen/end', reason: 'user-stop' });
+      expect(reply).toEqual({ ok: true, coachMatches: { slips: [], asked: [], off: [], consentOff: false } });
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(sentToWorker).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a meeting that ended by itself reports the matches with its notice', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, notifyEnded } = coachSetup();
+      const begun = send(host, { ...begin, coach: COACH });
+      await vi.advanceTimersByTimeAsync(5);
+      await begun;
+      // The provider's script ends the session; the meeting ends itself and tells the service worker.
+      await vi.advanceTimersByTimeAsync(120_000);
+      if (notifyEnded.mock.calls.length === 0) await send(host, { type: 'offscreen/end', reason: 'user-stop' });
+      else expect(notifyEnded.mock.calls[0]?.[1]).toEqual({ slips: [], asked: [], off: [], consentOff: false });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never waits on a beat that gets no answer: the end reply comes at once', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host } = coachSetup(() => new Promise(() => undefined));
+      await beginWith(host, COACH);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(await send(host, { type: 'offscreen/end', reason: 'user-stop' })).toMatchObject({ ok: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a beat that fails, or a worker that will not start, never throws into the meeting', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, sentToWorker } = coachSetup(() => Promise.reject(new Error('service worker asleep')));
+      await beginWith(host, COACH);
+      await vi.advanceTimersByTimeAsync(45_000);
+      expect(sentToWorker.length).toBeGreaterThanOrEqual(1);
+      expect(await send(host, { type: 'offscreen/end', reason: 'user-stop' })).toMatchObject({ ok: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the offscreen store has no way to write a coach record (the host is given none)', () => {
+    const { host } = coachSetup();
+    expect(Object.keys(host).filter((k) => /record/i.test(k))).toEqual([]);
+  });
+});

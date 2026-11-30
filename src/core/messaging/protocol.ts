@@ -5,6 +5,9 @@ import { CHAT_PROVIDERS, type ChatProviderId } from '../chat/models';
 import { validateNotes, type NotesInput } from '../chat/notes';
 import { isChatErrorKind, type ChatErrorKind } from '../chat/provider';
 import { MAX_QUESTION_LENGTH, type AnswerStatus, type ChatTurnView } from '../chat/turn';
+import type { LineMatches, MatchPatterns } from '../coach/match';
+import type { CoachView } from '../coach/view';
+import { readCoachView, withoutDoubtKeys } from './coach-view';
 import type { SpeakerNameMapping } from '../settings/schema';
 import type { StatusSnapshot } from '../status/status';
 import { normaliseLineText } from '../transcript/labels';
@@ -23,11 +26,20 @@ import {
 export type CredentialErrorKind = 'missing' | 'invalid' | 'forbidden' | 'network' | 'rate-limited' | 'unknown';
 
 export type StartError =
-  'settings-incomplete' | 'not-invoked' | 'tab-not-capturable' | 'already-running' | 'offscreen-failed';
+  | 'settings-incomplete'
+  | 'not-invoked'
+  | 'tab-not-capturable'
+  | 'already-running'
+  | 'offscreen-failed'
+  /** 023 FR-009: Coach's setting is off, no checklist is stored or no key is saved for its provider. */
+  | 'coach-unavailable'
+  /** 023 FR-009: Coach was asked for on a tab that is not a Google Meet call. */
+  | 'coach-not-meet';
 
 // ── Commands: side panel → service worker ──
 export type Command =
-  | { type: 'meeting/start'; tabId: number; language: LanguageMode }
+  /** 023: `coach` is that Coach was ticked, with the moment Start went ahead (FR-011, FR-012, decision 133); absent for a meeting without Coach. */
+  | { type: 'meeting/start'; tabId: number; language: LanguageMode; coach?: { confirmedAt: number } }
   | { type: 'meeting/stop' }
   | { type: 'settings/validate-key' }
   /** Red-team 2026-10-08 (001 FR-003a): the saved key's last four characters; reply KeyHintReply. */
@@ -41,7 +53,48 @@ export type Command =
   /** 008: add or replace notes; reply NotesSetReply (specs/008-meeting-context/contracts/notes-messages.md). */
   | { type: 'context/set'; target: NotesTarget; notes: NotesInput }
   /** 008: remove notes; reply NotesRemoveReply. */
-  | { type: 'context/remove'; target: NotesTarget };
+  | { type: 'context/remove'; target: NotesTarget }
+  // 023 (contracts/coach-messages.md): Coach's commands. Every reply that is a view is a CoachView.
+  /** Sent only after the panel's worker passed the file; reply CoachImportReply. */
+  | { type: 'coach/import-checklist'; fileName: string; text: string }
+  | { type: 'coach/remove-checklist' }
+  /** Reply CoachChecklistInfo. */
+  | { type: 'coach/checklist-info' }
+  | { type: 'coach/set'; meetingId: string; on: boolean }
+  | { type: 'coach/ruling'; meetingId: string; answer: 'agreed' | 'declined' }
+  /** `key` names a doubt: its line id and its words. Allowed on a closed record (FR-040). */
+  | { type: 'coach/doubt'; meetingId: string; key: string; dealtWith: boolean }
+  | { type: 'coach/dismiss-slip'; meetingId: string }
+  | { type: 'coach/retry'; meetingId: string }
+  /** Reply CoachView or null. It never causes a request (FR-062). */
+  | { type: 'coach/view'; meetingId: string };
+
+/** 023: the reply to `coach/import-checklist`. */
+export type CoachImportReply =
+  { ok: true; name: string; items: number; importedAt: number } | { ok: false; errors: string[] };
+/** 023: the reply to `coach/checklist-info`; null when no checklist is stored. */
+export type CoachChecklistInfo = { name: string; items: number; importedAt: number } | null;
+
+/** 023: what the service worker gives the offscreen document so it can run the checklist's patterns and the beat. */
+export interface CoachBegin {
+  /** Pattern sources only: no labels, descriptions or approved lines. */
+  patterns: MatchPatterns;
+  /** The constants in production; the test's values in the e2e build. The offscreen document cannot read storage. */
+  timing: { beatMs: number; settleMs: number; matchLimitMs: number };
+}
+
+/** 023: offscreen → service worker, every beat while the meeting runs with Coach. */
+export interface CoachBeatMessage {
+  type: 'coach/beat';
+  meetingId: string;
+  /** The totals for the meeting so far: ids only. */
+  matches: LineMatches;
+}
+export interface CoachBeatReply {
+  view: CoachView | null;
+  /** The beat is over for this meeting (closing, ended, declined or no record). */
+  stop: boolean;
+}
 
 /** 008: whose notes — the next meeting to start, or a stored meeting. */
 export type NotesTarget = { kind: 'next' } | { kind: 'meeting'; meetingId: string };
@@ -72,6 +125,8 @@ export type InternalMessage =
       speakerNameMappings: SpeakerNameMapping[];
       /** Design decision 41: Settings → clean transcript (ElevenLabs `no_verbatim`). Absent = on. */
       cleanTranscript: boolean;
+      /** 023: absent = no Coach for this meeting. */
+      coach?: CoachBegin;
     }
   | { type: 'offscreen/end'; reason: EndReason };
 
@@ -91,13 +146,18 @@ export type TokenReply =
  * The offscreen document ended the meeting by itself (transcription failed for good), so the service worker can
  * close the document and forget the running meeting. Reply: `{ ok: true }`.
  */
-export type OffscreenNotice = { type: 'offscreen/ended'; reason: EndReason };
+export type OffscreenNotice = {
+  type: 'offscreen/ended';
+  reason: EndReason;
+  /** 023: the matches over every line of the finished meeting (absent = no Coach), for the last check. */
+  coachMatches?: LineMatches;
+};
 
 export type CredentialStatusReply = { configured: boolean; hint?: string };
 
 /** Offscreen replies. `message` is a plain error text with no secrets. */
 export type BeginResult = { ok: true } | { ok: false; message: string };
-export type EndResult = { ok: true };
+export type EndResult = { ok: true; coachMatches?: LineMatches };
 
 // ── Live updates: offscreen → side panel over the `live` port ──
 export const LIVE_PORT_NAME = 'live';
@@ -114,6 +174,8 @@ export type LiveEvent =
       segments: TranscriptSegment[];
       partials: PartialLine[];
       status: StatusSnapshot;
+      /** 023: the latest coach view while a meeting with Coach runs; absent from a build or sender without Coach. */
+      coach?: CoachView | null;
     }
   | { type: 'live/segment'; segment: TranscriptSegment }
   | { type: 'live/partial'; stream: StreamId; text: string }
@@ -123,7 +185,9 @@ export type LiveEvent =
   /** 002: the meeting's renames after any change; replaces the panel's copy. */
   | { type: 'live/labels'; meetingId: string; speakerRenames: Meeting['speakerRenames'] }
   /** 013: the meeting now has stored caption turns. No caption text, name or count ever travels on this port. */
-  | { type: 'live/captions-kept'; meetingId: string };
+  | { type: 'live/captions-kept'; meetingId: string }
+  /** 023: the strip's view after every beat and every command that changes a running meeting. */
+  | { type: 'live/coach'; meetingId: string; view: CoachView };
 
 // ── Label commands: side panel → offscreen over the `live` port (002 contracts/live-port-and-labels.md) ──
 export const MAX_LABEL_LENGTH = 60;
@@ -293,15 +357,117 @@ function isStatus(v: unknown): v is StatusSnapshot {
   );
 }
 
-function guarded<T>(parse: (m: Rec) => T | null): (raw: unknown) => T | null {
-  return (raw) => (isRec(raw) && !containsSecretField(raw) ? parse(raw) : null);
+/**
+ * Refuses a message with a key-shaped field, then parses it. `scrub` takes out of the copy that is checked the one
+ * field a Coach message holds that is named like a credential and is not one: a doubt's `key` (023 data-model.md).
+ */
+function guarded<T>(parse: (m: Rec) => T | null, scrub: (m: Rec) => unknown = (m) => m): (raw: unknown) => T | null {
+  return (raw) => (isRec(raw) && !containsSecretField(scrub(raw)) ? parse(raw) : null);
+}
+
+/** `coach/doubt` carries `key`; no other field of any command is excused. */
+const scrubCommand = (m: Rec): unknown => {
+  if (m.type !== 'coach/doubt') return m;
+  const { key: _key, ...rest } = m;
+  return rest;
+};
+
+/** A coach view inside a live event or a beat reply, without its doubts' keys. */
+const scrubView = (m: Rec): unknown => ({
+  ...m,
+  ...(m.view !== undefined ? { view: withoutDoubtKeys(m.view) } : {}),
+  ...(m.coach !== undefined && m.coach !== null ? { coach: withoutDoubtKeys(m.coach) } : {}),
+});
+
+// ── Coach (023) ──
+const isPositive = (v: unknown): v is number => isNum(v) && v > 0;
+
+/** LineMatches in their exact shape: ids only. Anything else reads as null. */
+export function parseLineMatches(v: unknown): LineMatches | null {
+  if (
+    !isRec(v) ||
+    !Array.isArray(v.slips) ||
+    !isStrArray(v.asked) ||
+    !isStrArray(v.off) ||
+    typeof v.consentOff !== 'boolean'
+  )
+    return null;
+  const slips: LineMatches['slips'] = [];
+  for (const s of v.slips) {
+    if (!isRec(s) || !isStr(s.entry) || !isStr(s.lineId)) return null;
+    slips.push({ entry: s.entry, lineId: s.lineId });
+  }
+  return { slips, asked: [...v.asked], off: [...v.off], consentOff: v.consentOff };
+}
+
+function parseCoachBegin(v: unknown): CoachBegin | null {
+  if (!isRec(v) || !isRec(v.patterns) || !isRec(v.timing)) return null;
+  const { neverSay, consent } = v.patterns;
+  if (!Array.isArray(neverSay) || !isStrArray(consent)) return null;
+  const entries: CoachBegin['patterns']['neverSay'] = [];
+  for (const e of neverSay) {
+    if (!isRec(e) || !isNonEmptyStr(e.id) || !isNonEmptyStr(e.pattern)) return null;
+    entries.push({ id: e.id, pattern: e.pattern });
+  }
+  const { beatMs, settleMs, matchLimitMs } = v.timing;
+  if (!isPositive(beatMs) || !isPositive(settleMs) || !isPositive(matchLimitMs)) return null;
+  return { patterns: { neverSay: entries, consent: [...consent] }, timing: { beatMs, settleMs, matchLimitMs } };
+}
+
+/** The coach view in its exact shape, or null (also for a reply that is `null`: no record). */
+export function parseCoachView(raw: unknown): CoachView | null {
+  return isRec(raw) && !containsSecretField(withoutDoubtKeys(raw)) ? readCoachView(raw) : null;
+}
+
+/** offscreen → service worker (`isOffscreenSender` only). */
+export const parseCoachBeat = guarded<CoachBeatMessage>((m) => {
+  if (m.type !== 'coach/beat' || !isNonEmptyStr(m.meetingId)) return null;
+  const matches = parseLineMatches(m.matches);
+  return matches ? { type: 'coach/beat', meetingId: m.meetingId, matches } : null;
+});
+
+/** The service worker's reply to `coach/beat`. */
+export const parseCoachBeatReply = guarded<CoachBeatReply>((m) => {
+  if (typeof m.stop !== 'boolean') return null;
+  if (m.view === null) return { view: null, stop: m.stop };
+  const view = readCoachView(m.view);
+  return view ? { view, stop: m.stop } : null;
+}, scrubView);
+
+/** The offscreen document's reply to `offscreen/end`. Matches that are not in shape are dropped: the end is still an end. */
+export const parseEndResult = guarded<EndResult>((m) => {
+  if (m.ok !== true) return null;
+  const coachMatches = m.coachMatches === undefined ? null : parseLineMatches(m.coachMatches);
+  return coachMatches ? { ok: true, coachMatches } : { ok: true };
+});
+
+/** The panel's check of a `coach/import-checklist` reply; anything malformed reads as a refusal. */
+export function parseCoachImportReply(raw: unknown): CoachImportReply {
+  const failed: CoachImportReply = { ok: false, errors: ["The checklist couldn't be saved. Try again."] };
+  if (!isRec(raw) || containsSecretField(raw)) return failed;
+  if (raw.ok === true)
+    return isStr(raw.name) && isCount(raw.items) && isNum(raw.importedAt)
+      ? { ok: true, name: raw.name, items: raw.items, importedAt: raw.importedAt }
+      : failed;
+  return raw.ok === false && isStrArray(raw.errors) ? { ok: false, errors: [...raw.errors] } : failed;
+}
+
+/** The panel's check of a `coach/checklist-info` reply: the name, the count and the date; anything else reads as none. */
+export function parseCoachInfoReply(raw: unknown): CoachChecklistInfo {
+  if (!isRec(raw) || containsSecretField(raw)) return null;
+  return isStr(raw.name) && isCount(raw.items) && isNum(raw.importedAt)
+    ? { name: raw.name, items: raw.items, importedAt: raw.importedAt }
+    : null;
 }
 
 export const parseCommand = guarded<Command>((m) => {
   switch (m.type) {
     case 'meeting/start': {
       const language = parseLanguage(m.language);
-      return isNum(m.tabId) && language ? { type: 'meeting/start', tabId: m.tabId, language } : null;
+      if (!isNum(m.tabId) || !language) return null;
+      if (m.coach === undefined) return { type: 'meeting/start', tabId: m.tabId, language };
+      if (!isRec(m.coach) || !isPositive(m.coach.confirmedAt)) return null;
+      return { type: 'meeting/start', tabId: m.tabId, language, coach: { confirmedAt: m.coach.confirmedAt } };
     }
     case 'meeting/stop':
       return { type: 'meeting/stop' };
@@ -324,10 +490,34 @@ export const parseCommand = guarded<Command>((m) => {
       const target = parseNotesTarget(m.target);
       return target ? { type: 'context/remove', target } : null;
     }
+    case 'coach/import-checklist':
+      return isNonEmptyStr(m.fileName) && isStr(m.text)
+        ? { type: 'coach/import-checklist', fileName: m.fileName, text: m.text }
+        : null;
+    case 'coach/remove-checklist':
+      return { type: 'coach/remove-checklist' };
+    case 'coach/checklist-info':
+      return { type: 'coach/checklist-info' };
+    case 'coach/set':
+      return isNonEmptyStr(m.meetingId) && typeof m.on === 'boolean'
+        ? { type: 'coach/set', meetingId: m.meetingId, on: m.on }
+        : null;
+    case 'coach/ruling':
+      return isNonEmptyStr(m.meetingId) && (m.answer === 'agreed' || m.answer === 'declined')
+        ? { type: 'coach/ruling', meetingId: m.meetingId, answer: m.answer }
+        : null;
+    case 'coach/doubt':
+      return isNonEmptyStr(m.meetingId) && isNonEmptyStr(m.key) && typeof m.dealtWith === 'boolean'
+        ? { type: 'coach/doubt', meetingId: m.meetingId, key: m.key, dealtWith: m.dealtWith }
+        : null;
+    case 'coach/dismiss-slip':
+    case 'coach/retry':
+    case 'coach/view':
+      return isNonEmptyStr(m.meetingId) ? { type: m.type, meetingId: m.meetingId } : null;
     default:
       return null;
   }
-});
+}, scrubCommand);
 
 function parseNotesTarget(v: unknown): NotesTarget | null {
   if (!isRec(v)) return null;
@@ -348,6 +538,8 @@ export const parseInternal = guarded<InternalMessage>((m) => {
       const speakerNameMappings = parseMappings(m.speakerNameMappings);
       if (!speakerNameMappings) return null;
       if (m.cleanTranscript !== undefined && typeof m.cleanTranscript !== 'boolean') return null;
+      const coach = m.coach === undefined ? undefined : parseCoachBegin(m.coach);
+      if (coach === null) return null;
       return {
         type: 'offscreen/begin',
         meetingId: m.meetingId,
@@ -358,6 +550,7 @@ export const parseInternal = guarded<InternalMessage>((m) => {
         source: { url: source.url, title: source.title },
         speakerNameMappings,
         cleanTranscript: m.cleanTranscript !== false,
+        ...(coach ? { coach } : {}),
       };
     }
     case 'offscreen/end':
@@ -375,12 +568,15 @@ export const parseLive = guarded<LiveEvent>((m) => {
       const okPartials =
         Array.isArray(m.partials) && m.partials.every((p) => isRec(p) && isStream(p.stream) && isStr(p.text));
       if (!okMeeting || !okSegments || !okPartials || !isStatus(m.status)) return null;
+      const coach = m.coach === undefined || m.coach === null ? m.coach : readCoachView(m.coach);
+      if (m.coach !== undefined && m.coach !== null && coach === null) return null;
       return {
         type: 'live/snapshot',
         meeting: m.meeting as Meeting | null,
         segments: m.segments as TranscriptSegment[],
         partials: m.partials as PartialLine[],
         status: m.status,
+        ...(coach !== undefined ? { coach } : {}),
       };
     }
     case 'live/segment':
@@ -397,10 +593,14 @@ export const parseLive = guarded<LiveEvent>((m) => {
         : null;
     case 'live/captions-kept':
       return isStr(m.meetingId) ? { type: 'live/captions-kept', meetingId: m.meetingId } : null;
+    case 'live/coach': {
+      const view = readCoachView(m.view);
+      return isStr(m.meetingId) && view ? { type: 'live/coach', meetingId: m.meetingId, view } : null;
+    }
     default:
       return null;
   }
-});
+}, scrubView);
 
 export const parseLabelCommand = guarded<LabelCommand>((m) => {
   if (!isStr(m.meetingId)) return null;
@@ -433,9 +633,14 @@ export const parseOffscreenRequest = guarded<OffscreenRequest>((m) =>
   m.type === 'credentials/transcription-token' || m.type === 'credentials/status' ? { type: m.type } : null,
 );
 
-export const parseOffscreenNotice = guarded<OffscreenNotice>((m) =>
-  m.type === 'offscreen/ended' && isEndReason(m.reason) ? { type: 'offscreen/ended', reason: m.reason } : null,
-);
+export const parseOffscreenNotice = guarded<OffscreenNotice>((m) => {
+  if (m.type !== 'offscreen/ended' || !isEndReason(m.reason)) return null;
+  // 023: matches that are not in shape are dropped; the meeting has ended whatever they say.
+  const coachMatches = m.coachMatches === undefined ? null : parseLineMatches(m.coachMatches);
+  return coachMatches
+    ? { type: 'offscreen/ended', reason: m.reason, coachMatches }
+    : { type: 'offscreen/ended', reason: m.reason };
+});
 
 const isCredentialErrorKind = oneOf<CredentialErrorKind>(
   'missing',

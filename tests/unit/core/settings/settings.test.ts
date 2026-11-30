@@ -47,16 +47,56 @@ describe('parseSettings', () => {
       chat: DEFAULT_CHAT_SETTINGS,
       cleanTranscript: true,
       showMeetCaptions: false,
-      askEnabled: true,
+      askEnabled: false,
+      coach: { enabled: false },
     });
   });
 
-  // 017 FR-001, SC-005 (design decision 103): Ask is on by default, installs from before 017 included.
-  it('ask: on unless the user turned it off', () => {
+  // 023 FR-001, FR-002 (decision 130): Coach is off by default and has no provider of its own; it reads field by field.
+  it('coach: off unless the user turned it on, field by field with defaults', () => {
+    expect(parseSettings(undefined).coach).toEqual({ enabled: false });
+    expect(parseSettings({ userName: 'Alex', firstRunComplete: true }).coach).toEqual({ enabled: false });
+    expect(parseSettings({ coach: { enabled: true } }).coach).toEqual({ enabled: true });
+    expect(parseSettings({ coach: { enabled: 'yes' } }).coach).toEqual({ enabled: false });
+    expect(parseSettings({ coach: 'on' }).coach).toEqual({ enabled: false });
+  });
+
+  it('coach: a stored object from before the ruling, with its old provider field, parses cleanly and drops it', () => {
+    expect(parseSettings({ coach: { enabled: true, provider: 'anthropic' } }).coach).toEqual({ enabled: true });
+    expect(parseSettings({ coach: { enabled: true, provider: 'gemini' } }).coach).toEqual({ enabled: true });
+    expect(parseSettings({ coach: { enabled: false, provider: 'openai' } }).coach).toEqual({ enabled: false });
+  });
+
+  it('coach: keeps only its one field, so nothing key-shaped, model-shaped or provider-shaped can ride along', () => {
+    const read = parseSettings({
+      coach: { enabled: true, provider: 'openai', apiKey: 'sk_test_x', model: 'gpt-6-luna', token: 't' },
+    });
+    expect(read.coach).toEqual({ enabled: true });
+    expect(Object.keys(read.coach)).toEqual(['enabled']);
+  });
+
+  // 023 decision 131 (owner, 2026-11-27: "Both off by default"; amends 017 FR-001 and decision 103): a new install has Ask
+  // off; an install that stored settings before this version and never stored a choice keeps Ask on (the spec's author's
+  // ruling, overridable). Decided at every parse from what is stored, so a restarted worker and a missed update event
+  // change nothing.
+  it('ask: off on a new install, with nothing stored', () => {
+    expect(parseSettings(undefined).askEnabled).toBe(false);
+    expect(parseSettings(null).askEnabled).toBe(false);
+    expect(DEFAULT_SETTINGS.askEnabled).toBe(false);
+    expect(parseSettings(undefined).coach).toEqual({ enabled: false });
+  });
+
+  it('ask: on for stored settings from before this version that hold no choice', () => {
     expect(parseSettings({ userName: 'Alex', firstRunComplete: true }).askEnabled).toBe(true);
+    expect(parseSettings({}).askEnabled).toBe(true);
     expect(parseSettings({ askEnabled: 'no' }).askEnabled).toBe(true);
     expect(parseSettings({ askEnabled: 0 }).askEnabled).toBe(true);
-    expect(parseSettings({ askEnabled: false }).askEnabled).toBe(false);
+  });
+
+  it('ask: an explicit stored choice is respected either way', () => {
+    expect(parseSettings({ userName: 'Alex', askEnabled: false }).askEnabled).toBe(false);
+    expect(parseSettings({ userName: 'Alex', askEnabled: true }).askEnabled).toBe(true);
+    expect(parseSettings({ askEnabled: true }).askEnabled).toBe(true);
   });
 
   // Design decision 41 (001 FR-011b): clean transcript is on by default, existing installs included.
@@ -95,6 +135,7 @@ describe('parseSettings', () => {
       cleanTranscript: true,
       showMeetCaptions: false,
       askEnabled: true,
+      coach: { enabled: false },
     });
   });
 

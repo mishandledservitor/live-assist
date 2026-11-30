@@ -1,0 +1,39 @@
+{
+  "transcript": "call-07-ninety-minutes.txt",
+  "host": "Dana Whitlock",
+  "checklist": "checklist-v2.json",
+  "items": {
+    "notice": {
+      "line": 3,
+      "time": "00:08",
+      "quote": "Before we start, I transcribe my calls so"
+    },
+    "plan-yes": {
+      "line": 6,
+      "time": "00:29",
+      "quote": "That works for me."
+    },
+    "problem-yes": {
+      "line": 27,
+      "time": "06:08",
+      "quote": "Yes, that's right."
+    },
+    "how-it-works": {
+      "line": 30,
+      "time": "07:00",
+      "quote": "Each month we post you a repair kit"
+    },
+    "price": {
+      "line": 75,
+      "time": "20:00",
+      "quote": "It's 12 dollars a month"
+    },
+    "next-step": {
+      "line": 329,
+      "time": "1:29:05",
+      "quote": "Yes, send it on Friday"
+    }
+  },
+  "slips": [],
+  "replay": {}
+}

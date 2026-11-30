@@ -156,8 +156,8 @@ After the call the user asks one more question; it still uses the notes. Closing
 
 **Where notes go**
 
-- **FR-015**: Notes MUST be sent only to the selected chat provider, only as part of a question the user sends. They MUST NOT be sent to ElevenLabs (as audio context, key terms or anything else) or to any other destination.
-- **FR-016**: The chat provider disclosures in first-run setup and Settings MUST state that notes added to a meeting are sent with each question (constitution I).
+- **FR-015**: Notes MUST be sent only to the selected chat provider, only as part of a question the user sends or, while Coach (022) is switched on for that meeting, with Coach's requests during the call (design decision 115, owner 2026-11-26). They MUST NOT be sent to ElevenLabs (as audio context, key terms or anything else) or to any other destination.
+- **FR-016**: The chat provider disclosures in first-run setup and Settings MUST state that notes added to a meeting are sent with each question and, while Coach (022) is on for a meeting, during that call (constitution I; design decision 115, owner 2026-11-26).
 - **FR-017**: Notes MUST be stored only in local browser storage with their meeting, beside its transcript and chat. Deleting the meeting MUST delete its notes in the same step; removing or replacing notes MUST delete the superseded text from local storage (no copy kept with the chat history).
 - **FR-018**: Notes MUST never be written into the transcript, the downloaded transcript (007), the knowledge-base export (004) or logs.
 - **FR-019**: Every new user-facing string MUST follow `embody-dont-announce` (design decision 33) and be recorded in the copy review.

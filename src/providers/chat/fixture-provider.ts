@@ -11,6 +11,8 @@ import {
   type ChatUsage,
   type CheckKeyResult,
 } from '../../core/chat/provider';
+import { COACH_PROMPT } from '../../core/coach/prompt';
+import { coachAnswer, isCoachScenario, type CoachScenario } from './fixture-coach';
 
 /** Cites lines of tests/fixtures/chat/meetings/standup-en.json. */
 export const FIXTURE_ANSWER =
@@ -60,6 +62,14 @@ export interface FixtureChatOptions {
   scenario: string;
   /** Pause before each delta, e.g. so an e2e test can press Stop mid-answer. */
   delayMs?: number;
+  /**
+   * 023: what a coach request (recognised by its system text) is answered with: `ticks` (the default), `slip`, `doubt`,
+   * `unreadable`, `fail`, `refused` or `slow-first-byte`. Ask's scenario never applies to a coach request, and this never
+   * applies to Ask.
+   */
+  coachScenario?: string;
+  /** 023: how long `slow-first-byte` waits before it answers (60 s by default: past the last check's limit). */
+  coachFirstByteMs?: number;
   /** 008: sees every request, so an e2e test can check what was sent (e.g. the notes block). */
   onRequest?: (request: ChatRequest) => void;
 }
@@ -83,9 +93,34 @@ const chunks = (text: string): string[] => text.match(/\S+\s*/g) ?? [text];
 
 export function createFixtureChatProvider(options: FixtureChatOptions): ChatProvider {
   const { id, scenario, delayMs = 0, onRequest } = options;
+  const coachScenario: CoachScenario = isCoachScenario(options.coachScenario) ? options.coachScenario : 'ticks';
+
+  /** One coach answer, or its failure. */
+  async function* coachStream(request: ChatRequest, signal: AbortSignal): AsyncGenerator<ChatEvent> {
+    if (signal.aborted) return;
+    await pause(0, signal);
+    if (signal.aborted) return;
+    if (coachScenario === 'fail') throw new ChatError('unavailable');
+    if (coachScenario === 'refused') throw new ChatError('invalid-key');
+    if (coachScenario === 'slow-first-byte') {
+      await pause(options.coachFirstByteMs ?? 60_000, signal);
+      if (signal.aborted) return;
+    }
+    yield { type: 'model', model: request.model };
+    const text =
+      coachScenario === 'unreadable'
+        ? 'I could not decide.'
+        : coachAnswer(request, coachScenario === 'slip' || coachScenario === 'doubt' ? coachScenario : 'ticks');
+    yield { type: 'text', text };
+    yield { type: 'done', finish: 'complete', usage: { ...FIXTURE_USAGE } };
+  }
 
   async function* stream(request: ChatRequest, signal: AbortSignal): AsyncGenerator<ChatEvent> {
     onRequest?.(request);
+    if (request.system === COACH_PROMPT) {
+      yield* coachStream(request, signal);
+      return;
+    }
     const failure = FAIL_BEFORE_OUTPUT[scenario];
     if (signal.aborted) return;
     await pause(0, signal);

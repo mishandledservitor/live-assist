@@ -30,7 +30,10 @@ export const isChatErrorKind = (v: unknown): v is ChatErrorKind => CHAT_ERROR_KI
 export interface ChatRequest {
   /** A curated model ID (core/chat/models.ts). */
   model: string;
-  /** GROUNDING_PROMPT, byte-identical on every request. */
+  /**
+   * The fixed instruction, byte-identical on every request of its kind: GROUNDING_PROMPT for Ask, COACH_PROMPT for Coach
+   * (023 research R10). Neither carries a line of a transcript, a key or anything of the user's.
+   */
   system: string;
   /** Starts and ends with 'user'. */
   turns: (

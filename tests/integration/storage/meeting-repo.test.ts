@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { openLiveAssistDb, type LiveAssistDb } from '@/storage/db';
 import { MeetingRepo } from '@/storage/meeting-repo';
 import { segmentId, type Meeting, type TranscriptSegment } from '@/core/transcript/model';
+import { storedCoachRecord } from '../../support/stored-meetings';
 
 let dbCounter = 0;
 let repo: MeetingRepo;
@@ -253,7 +254,7 @@ describe('MeetingRepo — 003 chat turns', () => {
       target.transaction = original;
     }
 
-    expect(scopes).toEqual([['captionTurns', 'chatTurns', 'meetingContexts', 'meetings', 'segments']]);
+    expect(scopes).toEqual([['captionTurns', 'chatTurns', 'coachRecords', 'meetingContexts', 'meetings', 'segments']]);
     expect((await db.getAll('chatTurns')).map((t) => t.id)).toEqual(['m2:chat:0']);
     expect(await repo.getMeeting('m1')).toBeUndefined();
     expect(await repo.getMeeting('m2')).toBeDefined();
@@ -288,7 +289,7 @@ describe('MeetingRepo — 008 notes', () => {
       target.transaction = original;
     }
 
-    expect(scopes).toEqual([['captionTurns', 'chatTurns', 'meetingContexts', 'meetings', 'segments']]);
+    expect(scopes).toEqual([['captionTurns', 'chatTurns', 'coachRecords', 'meetingContexts', 'meetings', 'segments']]);
     expect((await db.getAllKeys('meetingContexts')).sort()).toEqual(['m2', 'next']);
   });
 });
@@ -336,5 +337,29 @@ describe('MeetingRepo — 020 text corrections', () => {
     expect((await repo.listSegments('m1'))[0]?.textOverride).toBeNull();
     expect(await repo.countSegments()).toBe(1);
     expect((await db.get('meetings', 'm1'))?.summary).toEqual(summary);
+  });
+});
+
+// 023 T014 (FR-045, FR-051): the coach record goes with its meeting, and the crash recovery never touches it.
+describe('MeetingRepo — 023 coach records', () => {
+  it('deleteMeeting deletes the meeting’s record in the same transaction and no other', async () => {
+    const meetings = repo;
+    await meetings.createMeeting(meeting('a', 100));
+    await meetings.createMeeting(meeting('b', 200));
+    await db.put('coachRecords', storedCoachRecord('a'));
+    await db.put('coachRecords', storedCoachRecord('b'));
+    await meetings.deleteMeeting('a');
+    expect(await db.get('coachRecords', 'a')).toBeUndefined();
+    expect(await db.get('coachRecords', 'b')).toEqual(storedCoachRecord('b'));
+  });
+
+  it('markOrphanedCrashed leaves every coach record untouched, the crashed meeting’s included', async () => {
+    const meetings = repo;
+    await meetings.createMeeting(meeting('crashed', 300));
+    const record = storedCoachRecord('crashed', { phase: 'running' });
+    await db.put('coachRecords', record);
+    const marked = await meetings.markOrphanedCrashed(null, 99_999);
+    expect(marked).toEqual(['crashed']);
+    expect(await db.get('coachRecords', 'crashed')).toEqual(record);
   });
 });

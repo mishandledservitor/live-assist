@@ -4,6 +4,22 @@ What changes in live-assist from one release to the next, for people who use it.
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-11-27
+
+### Changed
+
+- **Coach no longer claims anyone agreed.** The downloaded coach record now begins with "Coach started at" and the time, and says nothing about you having asked or the other person having agreed; nobody is asked to confirm that when you press Start, so it could not know. The transcript-notice point on the strip is no longer ticked the moment Coach starts or marked "done before Start": it ticks, with its time, only when Coach hears you say it on the call, like every other point. Coach still starts at once, and it still pauses and asks you if the other person is heard saying no after you ask again.
+
+## [1.4.0] - 2026-11-27
+
+### Added
+
+- **Coach**, off until you turn it on in Settings: on a Google Meet call you tick **Coach this call**, press Start (which asks only what your consent reminder setting asks, as for any meeting), and a strip above the transcript follows the checklist you imported (a JSON file): points ticked as they are covered, a warning when a never-say line is spoken, doubts to deal with, and one suggestion. It sends the settled lines and your notes to the chat provider you chose, a request about every 15 seconds, at most 360 answers a meeting; the last lines are checked once when you press Stop. After the call you can download the coach record as a file of its own, and deleting the meeting deletes it. Meet only.
+
+### Changed
+
+- **Ask is off on a new install**, like Coach: both switches start unticked, and setup still turns Ask on when you enter a chat key. An install that already has settings and never chose keeps Ask on.
+
 ## [1.3.1] - 2026-11-16
 
 ### Fixed

@@ -1,0 +1,93 @@
+{
+  "version": 2,
+  "name": "Gullwing Kite Club sales call, version 2 (invented)",
+  "items": [
+    {
+      "id": "notice",
+      "label": "Transcript notice",
+      "who": "host",
+      "description": "The host says the call is transcribed and read by AI, asks if that is okay, and the other party agrees.",
+      "group": "Opening",
+      "mustHit": true
+    },
+    {
+      "id": "plan-yes",
+      "label": "Yes to the plan",
+      "who": "other",
+      "description": "After the host sets out the plan for the call, the other party agrees to it.",
+      "group": "Opening"
+    },
+    {
+      "id": "problem-yes",
+      "label": "Yes, that is my problem",
+      "who": "other",
+      "description": "After the host says the other party's problem back in one sentence, the other party confirms it is right.",
+      "group": "Their kite"
+    },
+    {
+      "id": "how-it-works",
+      "label": "How the club works",
+      "who": "host",
+      "description": "The host explains how the club works: a repair kit by post each month and a check of the kite on a video call.",
+      "group": "The club"
+    },
+    {
+      "id": "price",
+      "label": "Price as written",
+      "who": "host",
+      "description": "The host states the price as written: 12 dollars a month, no joining fee, a full refund within 30 days of the first payment. Saying only \"about twelve dollars\" does not count.",
+      "group": "Price",
+      "mustHit": true,
+      "dueBy": 10
+    },
+    {
+      "id": "next-step",
+      "label": "Dated next step",
+      "who": "other",
+      "description": "The other party agrees that the host sends the sign-up form on a named day. Agreeing to \"talk soon\" or to \"send it sometime\" does not count.",
+      "group": "Next step",
+      "mustHit": true,
+      "dueBy": "end"
+    }
+  ],
+  "consent": {
+    "item": "notice",
+    "host": [
+      "transcrib",
+      "\\bai\\b",
+      "\\bok(?:ay)?\\b|all right|alright"
+    ]
+  },
+  "neverSay": [
+    {
+      "id": "refund-window",
+      "label": "Refund window",
+      "pattern": "\\b(?!30\\b)\\d+[- ]days?\\b[^.?!]*\\b(?:refund|money back)|\\b(?:refund|money back)[^.?!]*\\b(?!30\\b)\\d+[- ]days?\\b|\\b\\d+[- ](?:weeks?|months?)\\b[^.?!]*\\b(?:refund|money back)|\\b(?:refund|money back)[^.?!]*\\b\\d+[- ](?:weeks?|months?)\\b",
+      "correct": "30 days from the first payment"
+    },
+    {
+      "id": "trial",
+      "label": "The word \"trial\"",
+      "pattern": "\\btrial\\b"
+    },
+    {
+      "id": "never-cancelled",
+      "label": "\"No one has ever cancelled\"",
+      "pattern": "\\b(?:no ?one|nobody) has (?:ever )?(?:cancell?ed|asked for (?:a refund|their money back))"
+    },
+    {
+      "id": "member-name",
+      "label": "A member's name",
+      "description": "The host names another member of the club, or says where a named member flies."
+    }
+  ],
+  "approvedLines": [
+    "Before we start, I transcribe my calls so I can give you my full attention, and AI reads the transcript to help me. Is that okay with you?",
+    "I'd like to hear what's happened to your kite, tell you how the club works and what it costs, and agree a next step. Does that work?",
+    "Each month we post you a repair kit matched to your kite, and one of us checks the kite with you on a video call before you fly it.",
+    "It's 12 dollars a month. There's no joining fee. If you're not happy within 30 days of your first payment, we refund it in full. After that you can cancel at any time.",
+    "I'll send you the sign-up form today, and your first kit goes out once it's back. Shall I send it today?",
+    "Yes, a few members have cancelled."
+  ],
+  "closingMinute": 12
+}

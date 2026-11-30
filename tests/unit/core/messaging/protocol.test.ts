@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { closeRecord } from '@/core/coach/session';
+import { coachView, type CoachView } from '@/core/coach/view';
 import {
   createReceiver,
+  parseCoachBeat,
+  parseCoachBeatReply,
+  parseCoachImportReply,
+  parseCoachInfoReply,
+  parseCoachView,
+  parseEndResult,
   parseCommand,
   parseKeyHintReply,
   parseInternal,
@@ -13,11 +21,13 @@ import {
   parseTokenReply,
   type Command,
   type InternalMessage,
+  type StartError,
   type LabelCommand,
   type LiveEvent,
 } from '@/core/messaging/protocol';
 import { initialStatus } from '@/core/status/status';
 import type { Meeting, TranscriptSegment } from '@/core/transcript/model';
+import { storedCoachRecord } from '../../../support/stored-meetings';
 
 const meeting: Meeting = {
   id: 'm1',
@@ -434,5 +444,348 @@ describe('020 line text (data-model.md "Messages")', () => {
       segment: corrected,
     });
     expect(parseLive({ type: 'live/segment-updated', segment: { ...segment, textOverride: 4 } })).toBeNull();
+  });
+});
+
+// ── 023 T015 (contracts/coach-messages.md) ──
+const clone = <T>(v: T): T => structuredClone(v);
+const hostMeeting = { userName: 'Alex', speakerRenames: {} };
+
+/** A real view from a real record (a doubt with a `key` field in it, a tick, a never-say entry), so the parser is held to what `coachView` makes. */
+function liveView(): CoachView {
+  return coachView(
+    storedCoachRecord('m1', {
+      ticks: {
+        ticks: {
+          notice: {
+            item: 'notice',
+            lineId: 'm1:mixed:1',
+            answerLineId: null,
+            role: 'host',
+            text: 'I transcribe this call.',
+            atMs: 1_000,
+            by: 'consent',
+          },
+          size: {
+            item: 'size',
+            lineId: 'm1:mixed:3',
+            answerLineId: null,
+            role: 'other',
+            text: 'Ten metres.',
+            atMs: 9_000,
+            by: 'model',
+          },
+        },
+        rejudge: [],
+        judgedSlips: [],
+        doubts: [
+          {
+            key: 'm1:mixed:3 price',
+            text: 'Worried about the price.',
+            lineId: 'm1:mixed:3',
+            lineText: 'Ten metres.',
+            atMs: 9_000,
+            dealtWith: false,
+          },
+        ],
+      },
+      suggestion: { text: 'Ask about the wind.', lineId: null, lineText: null, fromNotes: true, shownAtMs: 5_000 },
+      patternsOff: [{ id: 'promise', sinceMs: 12_000 }],
+    }),
+    { nowMs: 20_000, meeting: hostMeeting, segments: [], namesWorking: true },
+  );
+}
+
+function finalView(): CoachView {
+  const closed = closeRecord(storedCoachRecord('m1', { phase: 'closing', closingAt: 90_000 }), {
+    endMs: 90_000,
+    why: 'off',
+    lines: [],
+  });
+  return coachView(closed, { nowMs: 90_000, meeting: hostMeeting, segments: [], namesWorking: false });
+}
+
+const patterns = { neverSay: [{ id: 'refund-window', pattern: '\\brefund\\b' }], consent: ['transcrib', '\\bai\\b'] };
+const timing = { beatMs: 15_000, settleMs: 10_000, matchLimitMs: 100 };
+const matches = {
+  slips: [{ entry: 'refund-window', lineId: 'm1:mixed:3' }],
+  asked: ['m1:mixed:1'],
+  off: ['trial'],
+  consentOff: false,
+};
+
+describe('023 meeting/start with Coach', () => {
+  const start = { type: 'meeting/start', tabId: 7, language: { kind: 'auto' } } as const;
+
+  it('carries the confirmation time and nothing else of coach', () => {
+    const m = { ...start, coach: { confirmedAt: 1_700_000_000_000 } };
+    expect(parseCommand(clone(m))).toEqual(m);
+    expect(parseCommand({ ...start, coach: { confirmedAt: 5, extra: 'x' } })).toEqual({
+      ...start,
+      coach: { confirmedAt: 5 },
+    });
+  });
+
+  it('is the same command as before without coach, and has no coach key', () => {
+    expect(parseCommand(clone(start))).toEqual(start);
+    expect(parseCommand(clone(start))).not.toHaveProperty('coach');
+  });
+
+  it.each([{}, { confirmedAt: 0 }, { confirmedAt: -1 }, { confirmedAt: '5' }, { confirmedAt: NaN }, null, 'yes', []])(
+    'rejects coach %o',
+    (coach) => expect(parseCommand({ ...start, coach })).toBeNull(),
+  );
+
+  it('names the two new refusals as start errors', () => {
+    const errors: StartError[] = ['coach-unavailable', 'coach-not-meet'];
+    expect(errors).toHaveLength(2);
+  });
+});
+
+describe('023 the nine coach commands', () => {
+  const ok: [Command, unknown?][] = [
+    [{ type: 'coach/import-checklist', fileName: 'kite.json', text: '{"version":1}' }],
+    [{ type: 'coach/remove-checklist' }],
+    [{ type: 'coach/checklist-info' }],
+    [{ type: 'coach/set', meetingId: 'm1', on: false }],
+    [{ type: 'coach/set', meetingId: 'm1', on: true }],
+    [{ type: 'coach/ruling', meetingId: 'm1', answer: 'agreed' }],
+    [{ type: 'coach/ruling', meetingId: 'm1', answer: 'declined' }],
+    [{ type: 'coach/doubt', meetingId: 'm1', key: 'm1:mixed:3 price', dealtWith: true }],
+    [{ type: 'coach/dismiss-slip', meetingId: 'm1' }],
+    [{ type: 'coach/retry', meetingId: 'm1' }],
+    [{ type: 'coach/view', meetingId: 'm1' }],
+  ];
+  it.each(ok)('accepts %o unchanged', (m) => expect(parseCommand(clone(m))).toEqual(m));
+
+  it('the doubt command is accepted although its field is named `key`: a doubt’s key is a line id and words, not a credential', () => {
+    expect(parseCommand({ type: 'coach/doubt', meetingId: 'm1', key: 'x', dealtWith: false })).not.toBeNull();
+  });
+
+  it.each([
+    { type: 'coach/import-checklist', fileName: '', text: '{}' },
+    { type: 'coach/import-checklist', fileName: 'a.json' },
+    { type: 'coach/import-checklist', fileName: 3, text: '{}' },
+    { type: 'coach/set', meetingId: 'm1' },
+    { type: 'coach/set', meetingId: '', on: true },
+    { type: 'coach/set', meetingId: 'm1', on: 'yes' },
+    { type: 'coach/ruling', meetingId: 'm1', answer: 'maybe' },
+    { type: 'coach/doubt', meetingId: 'm1', key: '', dealtWith: true },
+    { type: 'coach/doubt', meetingId: 'm1', key: 'x' },
+    { type: 'coach/doubt', meetingId: 'm1', dealtWith: true },
+    { type: 'coach/dismiss-slip' },
+    { type: 'coach/retry', meetingId: 7 },
+    { type: 'coach/view' },
+  ])('rejects %o', (m) => expect(parseCommand(m)).toBeNull());
+
+  it('still refuses anything key-shaped beside the doubt’s key', () => {
+    const doubt = { type: 'coach/doubt', meetingId: 'm1', key: 'x', dealtWith: true };
+    expect(parseCommand({ ...doubt, apiKey: 'sk_x' })).toBeNull();
+    expect(parseCommand({ ...doubt, token: 't' })).toBeNull();
+    expect(parseCommand({ type: 'coach/set', meetingId: 'm1', on: true, key: 'sk_x' })).toBeNull();
+    expect(parseCommand({ type: 'coach/view', meetingId: 'm1', authorization: 'Bearer x' })).toBeNull();
+    expect(parseCommand({ type: 'coach/import-checklist', fileName: 'a.json', text: '{}', apiKey: 'x' })).toBeNull();
+  });
+});
+
+describe('023 offscreen/begin with Coach', () => {
+  const begin = internal[0] as Extract<InternalMessage, { type: 'offscreen/begin' }>;
+
+  it('carries the pattern sources and the timing, and nothing else', () => {
+    const m = { ...begin, coach: { patterns, timing } };
+    expect(parseInternal(clone(m))).toEqual(m);
+    const noisy = {
+      ...begin,
+      coach: {
+        patterns: {
+          ...patterns,
+          neverSay: [{ id: 'a', pattern: 'b', label: 'A label', correct: '30 days' }],
+          approvedLines: ['x'],
+        },
+        timing: { ...timing, lastCheckMs: 20_000 },
+        checklist: { name: 'x' },
+      },
+    };
+    expect(parseInternal(noisy)).toEqual({
+      ...begin,
+      coach: { patterns: { neverSay: [{ id: 'a', pattern: 'b' }], consent: patterns.consent }, timing },
+    });
+  });
+
+  it('has no coach key without Coach', () => {
+    expect(parseInternal(clone(begin))).not.toHaveProperty('coach');
+  });
+
+  it.each([
+    { patterns, timing: { beatMs: 15_000, settleMs: 10_000 } },
+    { patterns, timing: { ...timing, beatMs: 0 } },
+    { patterns, timing: { ...timing, matchLimitMs: -1 } },
+    { patterns, timing: { ...timing, settleMs: '10' } },
+    { patterns: { neverSay: [{ id: 'a' }], consent: [] }, timing },
+    { patterns: { neverSay: [], consent: [3] }, timing },
+    { patterns: { consent: [] }, timing },
+    { patterns, timing: undefined },
+    { timing },
+    null,
+  ])('rejects coach %o', (coach) => expect(parseInternal({ ...begin, coach })).toBeNull());
+
+  it('still refuses a key-shaped field inside coach', () => {
+    expect(parseInternal({ ...begin, coach: { patterns, timing, apiKey: 'x' } })).toBeNull();
+  });
+});
+
+describe('023 the matches the offscreen document returns at the end', () => {
+  it('end reply: ok, with the matches when it has them', () => {
+    expect(parseEndResult({ ok: true })).toEqual({ ok: true });
+    expect(parseEndResult({ ok: true, coachMatches: clone(matches) })).toEqual({ ok: true, coachMatches: matches });
+  });
+
+  it('end reply: matches that are not in shape are dropped, the end is still an end', () => {
+    expect(parseEndResult({ ok: true, coachMatches: { slips: 'no' } })).toEqual({ ok: true });
+    expect(parseEndResult({ ok: true, coachMatches: { ...matches, asked: [3] } })).toEqual({ ok: true });
+  });
+
+  it.each([null, 'x', { ok: false }, {}, { ok: 'yes' }])('end reply: rejects %o', (m) =>
+    expect(parseEndResult(m)).toBeNull(),
+  );
+
+  it('the ended notice carries them too, ids only', () => {
+    const m = { type: 'offscreen/ended', reason: 'call-ended', coachMatches: clone(matches) };
+    expect(parseOffscreenNotice(m)).toEqual(m);
+    expect(parseOffscreenNotice({ type: 'offscreen/ended', reason: 'failed' })).toEqual({
+      type: 'offscreen/ended',
+      reason: 'failed',
+    });
+    expect(parseOffscreenNotice({ ...m, coachMatches: { nope: 1 } })).toEqual({
+      type: 'offscreen/ended',
+      reason: 'call-ended',
+    });
+  });
+
+  it('matches hold ids only: a text field on a slip is not carried', () => {
+    const read = parseEndResult({
+      ok: true,
+      coachMatches: { ...matches, slips: [{ entry: 'a', lineId: 'l', text: 'a sentence' }] },
+    });
+    expect(JSON.stringify(read)).not.toContain('a sentence');
+  });
+});
+
+describe('023 coach/beat', () => {
+  it('carries the totals and nothing else', () => {
+    const m = { type: 'coach/beat', meetingId: 'm1', matches: clone(matches) };
+    expect(parseCoachBeat(m)).toEqual(m);
+    expect(parseCoachBeat({ ...m, extra: 1 })).toEqual(m);
+  });
+
+  it.each([
+    { type: 'coach/beat', matches },
+    { type: 'coach/beat', meetingId: 'm1' },
+    { type: 'coach/beat', meetingId: 'm1', matches: { ...matches, consentOff: 'no' } },
+    { type: 'coach/beat', meetingId: 'm1', matches: { ...matches, off: 'trial' } },
+    { type: 'coach/view', meetingId: 'm1', matches },
+    { type: 'coach/beat', meetingId: 'm1', matches, apiKey: 'x' },
+  ])('rejects %o', (m) => expect(parseCoachBeat(m)).toBeNull());
+
+  it('the reply is a view or null, and whether to stop', () => {
+    const view = liveView();
+    expect(parseCoachBeatReply({ view: clone(view), stop: false })).toEqual({ view, stop: false });
+    expect(parseCoachBeatReply({ view: null, stop: true })).toEqual({ view: null, stop: true });
+    expect(parseCoachBeatReply({ view, stop: 'yes' })).toBeNull();
+    expect(parseCoachBeatReply({ view: { status: 'on' }, stop: false })).toBeNull();
+    expect(parseCoachBeatReply(undefined)).toBeNull();
+  });
+});
+
+describe('023 the coach view on the wire', () => {
+  it('reads a live view exactly, doubts and their `key` included', () => {
+    const view = liveView();
+    expect(view.doubts[0]?.key).toBe('m1:mixed:3 price');
+    expect(parseCoachView(clone(view))).toEqual(view);
+  });
+
+  it('reads a final view, with its items, observations and the reason it was not checked to the end', () => {
+    const view = finalView();
+    expect(view.final).not.toBeNull();
+    expect(view.unchecked?.why).toBe('off');
+    expect(parseCoachView(clone(view))).toEqual(view);
+  });
+
+  it('is null for anything that is not a view', () => {
+    expect(parseCoachView(null)).toBeNull();
+    expect(parseCoachView('on')).toBeNull();
+    expect(parseCoachView({})).toBeNull();
+    const view = liveView();
+    expect(parseCoachView({ ...view, status: 'bored' })).toBeNull();
+    expect(parseCoachView({ ...view, answered: 'many' })).toBeNull();
+    expect(parseCoachView({ ...view, groups: [{ name: 3, items: [] }] })).toBeNull();
+    expect(parseCoachView({ ...view, groups: [{ name: null, items: [{ id: 'a' }] }] })).toBeNull();
+    expect(parseCoachView({ ...view, paused: { reason: 'tired', retry: true } })).toBeNull();
+    expect(parseCoachView({ ...view, doubts: [{ text: 'x' }] })).toBeNull();
+  });
+
+  it('drops a field it does not know, so nothing rides along', () => {
+    const read = parseCoachView({ ...liveView(), checklist: { name: 'x' }, turns: ['a sentence'] });
+    expect(read).toEqual(liveView());
+    expect(JSON.stringify(read)).not.toContain('a sentence');
+  });
+
+  it('refuses a key-shaped field anywhere in it, beside the doubt’s key', () => {
+    const view = liveView();
+    expect(parseCoachView({ ...view, apiKey: 'sk_x' })).toBeNull();
+    expect(parseCoachView({ ...view, slip: { ...(view.slip ?? {}), token: 't' } })).toBeNull();
+    expect(
+      parseCoachView({ ...view, groups: [{ name: null, items: [{ ...view.groups[0]!.items[0]!, secret: 'x' }] }] }),
+    ).toBeNull();
+    expect(parseCoachView({ ...view, doubts: [{ ...view.doubts[0]!, apiKey: 'x' }] })).toBeNull();
+    expect(parseCoachView({ ...view, key: 'x' })).toBeNull();
+  });
+
+  it('live/coach carries a meeting id and a view; live/snapshot carries coach, a view or null', () => {
+    const view = liveView();
+    const event = { type: 'live/coach', meetingId: 'm1', view };
+    expect(parseLive(clone(event))).toEqual(event);
+    expect(parseLive({ ...event, view: { status: 'on' } })).toBeNull();
+    expect(parseLive({ type: 'live/coach', view })).toBeNull();
+
+    const base = { type: 'live/snapshot', meeting, segments: [segment], partials: [], status: initialStatus() };
+    expect(parseLive({ ...clone(base), coach: clone(view) })).toEqual({ ...base, coach: view });
+    expect(parseLive({ ...clone(base), coach: null })).toEqual({ ...base, coach: null });
+    expect(parseLive(clone(base))).not.toHaveProperty('coach');
+    expect(parseLive({ ...clone(base), coach: { status: 'on' } })).toBeNull();
+  });
+
+  it('live events still refuse a key-shaped field beside a coach view', () => {
+    expect(parseLive({ type: 'live/coach', meetingId: 'm1', view: liveView(), token: 'x' })).toBeNull();
+  });
+});
+
+describe('023 the replies the panel reads', () => {
+  it('import: the name, the count and the date, or every problem', () => {
+    expect(parseCoachImportReply({ ok: true, name: 'Kite club', items: 4, importedAt: 9 })).toEqual({
+      ok: true,
+      name: 'Kite club',
+      items: 4,
+      importedAt: 9,
+    });
+    expect(parseCoachImportReply({ ok: false, errors: ['a', 'b'] })).toEqual({ ok: false, errors: ['a', 'b'] });
+    const refused = parseCoachImportReply({ ok: true, name: 3 });
+    expect(refused.ok).toBe(false);
+    expect(parseCoachImportReply(undefined).ok).toBe(false);
+  });
+
+  it('checklist info: the name, the count and the date, or null', () => {
+    expect(parseCoachInfoReply({ name: 'Kite club', items: 4, importedAt: 9 })).toEqual({
+      name: 'Kite club',
+      items: 4,
+      importedAt: 9,
+    });
+    expect(parseCoachInfoReply(null)).toBeNull();
+    expect(parseCoachInfoReply({ name: 'x' })).toBeNull();
+    expect(parseCoachInfoReply({ name: 'Kite club', items: 4, importedAt: 9, checklist: { items: [] } })).toEqual({
+      name: 'Kite club',
+      items: 4,
+      importedAt: 9,
+    });
   });
 });

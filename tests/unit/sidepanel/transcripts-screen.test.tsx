@@ -13,6 +13,7 @@ import {
   meetingWithCaptions,
   spokenBy,
   storedCaptionTurn,
+  storedCoachRecord,
   storedMeeting,
   storedSegment,
   STORED_START,
@@ -732,6 +733,57 @@ describe('TranscriptsScreen: a meeting with kept captions (013)', () => {
     }
     expect(fake.api.open.mock.calls).toEqual([['b'], ['b']]);
     expectNoMarker(section().innerHTML);
+  });
+
+  it('023: a meeting with a closed coach record has Download coach record beside its transcript, which saves the record file', async () => {
+    const stored = three();
+    stored[1] = { ...stored[1]!, coach: storedCoachRecord('b', { phase: 'ended' }) };
+    const { fake, save } = setup(stored);
+    await loaded();
+    expect(within(rowOf('b')).queryByRole('button', { name: /coach record/ })).toBeNull();
+    fireEvent.click(opener('b'));
+    await screen.findByText('First line of b.');
+    await screen.findByRole('button', { name: 'Download coach record' });
+    expect(document.querySelector('.past-actions')!.textContent).toBe(
+      'Download transcriptDownload coach recordDelete transcript',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Download coach record' }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]![0]).toBe('Meeting — 06-10-2026 at 14h30 — Coach.txt');
+    expect(save.mock.calls[0]![2]).toBe('text/plain;charset=utf-8');
+    expect(save.mock.calls[0]![1] as string).toContain('Coach record');
+    expect(fake.api.coachRecord).toHaveBeenCalledWith('b');
+  });
+
+  it('023: the coach button is beside Download originals when the meeting has both', async () => {
+    const stored = withCaptions();
+    stored[1] = { ...stored[1]!, coach: storedCoachRecord('b', { phase: 'ended' }) };
+    setup(stored);
+    await loaded();
+    fireEvent.click(opener('b'));
+    await screen.findByRole('button', { name: 'Download coach record' });
+    expect(document.querySelector('.past-actions')!.textContent).toBe(
+      'Download transcriptDownload originalsDownload coach recordDelete transcript',
+    );
+  });
+
+  it('023: a meeting with no record, or one still closing, or one that cannot be read, has no Download coach record', async () => {
+    const stored = three();
+    stored[1] = { ...stored[1]!, coach: storedCoachRecord('b', { phase: 'closing' }) };
+    const { fake } = setup(stored);
+    await loaded();
+    fireEvent.click(opener('a'));
+    await screen.findByText('First line of a.');
+    expect(screen.queryByRole('button', { name: 'Download coach record' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(opener('b'));
+    await screen.findByText('First line of b.');
+    expect(screen.queryByRole('button', { name: 'Download coach record' })).toBeNull();
+    fake.api.coachRecord.mockRejectedValueOnce(new Error('unreadable'));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(opener('c'));
+    await screen.findByText('First line of c.');
+    expect(screen.queryByRole('button', { name: 'Download coach record' })).toBeNull();
   });
 
   it('016: a meeting without kept captions has no Download originals beside its transcript', async () => {

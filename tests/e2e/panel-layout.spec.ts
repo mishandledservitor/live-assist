@@ -8,6 +8,9 @@ import type { Locator, Page } from '@playwright/test';
 import { loadCopyFixture } from '../support/copy-scan';
 import { expect, extensionPath, test } from './fixtures';
 import {
+  TWELVE_POINT_CHECKLIST,
+  coachCall,
+  coachStrip,
   emulateMeetCaptionsButton,
   line,
   openMeetingTab,
@@ -16,6 +19,7 @@ import {
   reloadShowingStored,
   seedAskMeeting,
   seedSettings,
+  startWithCoach,
   statusDot,
   statusProblems,
 } from './helpers';
@@ -33,8 +37,8 @@ function builtFiles(dir: string): string[] {
 async function seedStoredMeeting(panel: Page, n: number): Promise<void> {
   await panel.evaluate(async (count) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      // Same version and upgrade as src/storage/db.ts (v4 since 013), so the panel opens it without a VersionError.
-      const req = indexedDB.open('live-assist', 4);
+      // Same version and upgrade as src/storage/db.ts (v5 since 023), so the panel opens it without a VersionError.
+      const req = indexedDB.open('live-assist', 5);
       req.onupgradeneeded = (event) => {
         if (event.oldVersion < 1) {
           const meetings = req.result.createObjectStore('meetings', { keyPath: 'id' });
@@ -50,6 +54,7 @@ async function seedStoredMeeting(panel: Page, n: number): Promise<void> {
         }
         if (event.oldVersion < 3) req.result.createObjectStore('meetingContexts', { keyPath: 'meetingId' });
         if (event.oldVersion < 4) req.result.createObjectStore('captionTurns', { keyPath: ['meetingId', 'seq'] });
+        if (event.oldVersion < 5) req.result.createObjectStore('coachRecords', { keyPath: 'meetingId' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(new Error(String(req.error)));
@@ -287,8 +292,12 @@ test('built output has no deleted copy', () => {
 // the ElevenLabs key, OpenAI selected with its key saved, no remembered names.
 /** Settings screen scroll height at 380 px with these settings on the build before 018 (research R7). */
 const SETTINGS_HEIGHT_BEFORE_018 = 1762;
-/** The same after 018's trims and closed retention texts (decisions 108, 109), macOS: 749 px. */
-const SETTINGS_HEIGHT_AFTER_018 = 749;
+/**
+ * The same after 018's trims and closed retention texts (decisions 108, 109), macOS: 749 px. With 023's Coach group (a
+ * heading and one tick box, Coach off) it is 820 px, 71 more, measured 2026-11-27 on this branch. The group is part of
+ * the feature, so the guard against growth is taken from this figure.
+ */
+const SETTINGS_HEIGHT_AFTER_023 = 820;
 
 async function seedLayoutSettings(panel: Page): Promise<void> {
   await panel.evaluate(() =>
@@ -336,7 +345,7 @@ test('Settings fits the panel: no sideways scroll at 320 px, one line per field 
   // The baseline was measured on macOS; other systems' fonts wrap the text differently, so there it is reported only.
   if (process.platform === 'darwin') {
     expect(height).toBeLessThanOrEqual((SETTINGS_HEIGHT_BEFORE_018 * 2) / 3);
-    expect(height).toBeLessThanOrEqual(SETTINGS_HEIGHT_AFTER_018 + 40);
+    expect(height).toBeLessThanOrEqual(SETTINGS_HEIGHT_AFTER_023 + 40);
   }
 
   await onOneLine(settings.getByLabel('Your name'), settings.getByRole('button', { name: 'Save name' }));
@@ -352,4 +361,42 @@ test('Settings fits the panel: no sideways scroll at 320 px, one line per field 
   await panel.setViewportSize({ width: 320, height: 700 });
   for (const el of ['html', '.settings-screen'])
     expect(await panel.locator(el).evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+// 023 T029 (SC-009, FR-028): at the narrowest side panel, 320 × 600, with Coach running on a checklist of twelve points in
+// five groups, the header controls still share one row, nothing scrolls sideways, and the strip takes at most 40% of the
+// height (it scrolls inside itself).
+test('Coach at 320 × 600: the header stays on one row and the strip takes at most 40% of the height', async ({
+  context,
+  extensionId,
+}) => {
+  test.setTimeout(90_000);
+  const { panel } = await coachCall(context, extensionId, {
+    checklist: TWELVE_POINT_CHECKLIST,
+    points: '12 points',
+  });
+  await panel.setViewportSize({ width: 320, height: 600 });
+  await startWithCoach(panel);
+  await expect(coachStrip(panel).locator('li.coach-item')).toHaveCount(12);
+  await expect(coachStrip(panel).locator('.coach-group-name')).toHaveCount(5);
+
+  const strip = await coachStrip(panel).boundingBox();
+  expect(strip!.height).toBeLessThanOrEqual(0.4 * 600 + 1);
+  expect(await coachStrip(panel).evaluate((el) => el.scrollHeight)).toBeGreaterThan(strip!.height); // it scrolls inside
+  expect(await coachStrip(panel).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await panel.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  // The header wraps no further than before: Stop, the language and the gear on one row, inside the panel.
+  const header = panel.locator('header.panel-header');
+  const tops = await Promise.all(
+    [
+      header.getByRole('button', { name: 'Stop', exact: true }),
+      header.getByRole('combobox', { name: 'Language' }),
+      header.getByRole('button', { name: 'Settings' }),
+    ].map(async (l) => Math.round((await l.boundingBox())!.y + (await l.boundingBox())!.height / 2)),
+  );
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
+  const box = await header.boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+  await panel.getByRole('button', { name: 'Stop', exact: true }).click();
 });

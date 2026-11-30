@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   captionsFileName,
+  coachRecordFileName,
   downloadZipName,
   meetingBaseName,
   transcriptDownloadName,
@@ -51,5 +52,20 @@ describe('download names', () => {
   it('no name holds a path separator or a character a file system refuses', () => {
     for (const name of [transcriptDownloadName(START), captionsFileName(START), downloadZipName(START)])
       expect(name).not.toMatch(/[\\/:*?"<>|]/);
+  });
+});
+
+// 023 T012 (FR-044): the coach's record is a file of its own, named after the meeting's download name.
+describe('the coach record name', () => {
+  it('is the base plus Coach, with the same em dash as the other names', () => {
+    expect(coachRecordFileName(START)).toBe('Meeting — 07-10-2026 at 14h30 — Coach.txt');
+    expect(coachRecordFileName(START).startsWith(meetingBaseName(START))).toBe(true);
+    expect(coachRecordFileName(START).split('—')).toHaveLength(3);
+    expect(coachRecordFileName(START)).not.toMatch(/[–−]| - /);
+  });
+
+  it('is none of the names a transcript download uses', () => {
+    const others = [transcriptDownloadName(START), captionsFileName(START), downloadZipName(START)];
+    expect(others).not.toContain(coachRecordFileName(START));
   });
 });

@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ChatRepo } from '../../storage/chat-repo';
 import { ContextRepo } from '../../storage/context-repo';
+import { CoachRepo } from '../../storage/coach-repo';
 import { openLiveAssistDb } from '../../storage/db';
 import { MainViewStore } from '../../storage/main-view-store';
 import { MeetingRepo } from '../../storage/meeting-repo';
@@ -9,6 +10,7 @@ import { PanelSettingsStore } from '../../storage/panel-settings-store';
 import { chromeAccountApi } from './account-api';
 import { App } from './App';
 import { createChatApi } from './chat-api';
+import { createCoachApi } from './coach-api';
 import { createMeetingApi, type LivePort } from './meeting-api';
 import { createNotesApi } from './notes-api';
 import { chromeSettingsApi } from './settings-api';
@@ -44,6 +46,21 @@ const mainView = new MainViewStore(chrome.storage.local, {
 
 const meetings = createMeetingApi({
   activeTabId: async () => e2eTabId ?? (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id,
+  // 023 (research R16, T035): the address is readable only when the toolbar icon was clicked on that tab (`activeTab`);
+  // otherwise it is absent and the panel offers Coach anyway, the service worker's refusal at Start being the rule.
+  // `tabs.onActivated` and `onUpdated` need no permission; neither carries an address.
+  activeTabUrl: async () =>
+    e2eTabId !== undefined
+      ? (await chrome.tabs.get(e2eTabId)).url
+      : (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.url,
+  onActiveTabChanged: (listener) => {
+    chrome.tabs.onActivated.addListener(listener);
+    chrome.tabs.onUpdated.addListener(listener);
+    return () => {
+      chrome.tabs.onActivated.removeListener(listener);
+      chrome.tabs.onUpdated.removeListener(listener);
+    };
+  },
   sendCommand: (command) => chrome.runtime.sendMessage(command),
   // Same extension origin as the offscreen document, so the panel reads the stored meeting directly when nothing
   // is running; deletion happens only when nothing is running (FR-029).
@@ -101,7 +118,18 @@ const notes = createNotesApi({
 });
 
 // 012: the Transcripts screen reads and deletes stored meetings through the same repository.
-const transcripts = createTranscriptsApi({ repo: meetingRepo });
+let coachRepo: Promise<CoachRepo> | null = null;
+const transcripts = createTranscriptsApi({
+  repo: meetingRepo,
+  // 023: the coach record's download is read from its own store; the panel never writes it.
+  coachRepo: () => (coachRepo ??= openLiveAssistDb().then((db) => new CoachRepo(db))),
+});
+
+// 023: Coach's commands; a running meeting's go over the live port, so every open panel sees the reply.
+const coach = createCoachApi({
+  sendCommand: (command) => chrome.runtime.sendMessage(command),
+  postLive: (command) => meetings.postLive(command),
+});
 
 const root = document.getElementById('root');
 if (!root) throw new Error('side panel root element missing');
@@ -115,6 +143,7 @@ createRoot(root).render(
       chat={chat}
       notes={notes}
       transcripts={transcripts}
+      coach={coach}
     />
   </StrictMode>,
 );

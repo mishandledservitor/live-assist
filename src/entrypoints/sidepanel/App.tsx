@@ -8,14 +8,18 @@ import { hasTranscriptFileLines } from '../../core/export/transcript-file';
 import { isReadyToStart, validateUserName } from '../../core/settings/schema';
 import type { AccountApi } from './account-api';
 import type { ChatApi } from './chat-api';
+import type { CoachApi } from './coach-api';
 import { AccountDetails } from './components/AccountDetails';
 import { AskArea } from './components/AskArea';
+import { CoachStrip } from './components/CoachStrip';
 import { CloseTranscript } from './components/CloseTranscript';
 import { CreditsBadge } from './components/CreditsBadge';
 import { CAPTIONS_PROMPT, DeleteTranscript } from './components/DeleteTranscript';
+import { DownloadCoachRecord } from './components/DownloadCoachRecord';
 import { DownloadTranscript } from './components/DownloadTranscript';
 import { NotesControl } from './components/NotesControl';
 import { Settings } from './components/Settings';
+import type { CoachStart } from './components/StartControls';
 import { SettingsScreen } from './components/SettingsScreen';
 import { Setup } from './components/Setup';
 import { StartControls } from './components/StartControls';
@@ -23,6 +27,8 @@ import { StatusLine } from './components/StatusLine';
 import { Transcript, type TranscriptHandle } from './components/Transcript';
 import { TranscriptsScreen } from './components/TranscriptsScreen';
 import { useAccount } from './hooks/useAccount';
+import { useCoach } from './hooks/useCoach';
+import { useCoachOffer } from './hooks/useCoachOffer';
 import { useLive, type LiveApi, type LiveState } from './hooks/useLive';
 import type { MeetingApi } from './meeting-api';
 import type { NotesApi } from './notes-api';
@@ -53,6 +59,10 @@ function MainView({
   badge,
   chat,
   notes,
+  coach,
+  coachStart,
+  onCoachRefused,
+  transcripts,
 }: {
   meetings: MeetingApi & LiveApi;
   live: ReturnType<typeof useLive>;
@@ -75,8 +85,27 @@ function MainView({
   chat?: ChatApi | undefined;
   /** 008: meeting notes; absent, the main view is as before. */
   notes?: NotesApi | undefined;
+  /** 023: Coach; absent, or with no coach view, the main view is as before. */
+  coach?: CoachApi | undefined;
+  /** 023: what Start needs of Coach (the box); absent, Start is as before. */
+  coachStart?: CoachStart | undefined;
+  onCoachRefused?: (() => void | Promise<void>) | undefined;
+  /** 023: reads the coach record for its download after Stop. */
+  transcripts?: TranscriptsApi | undefined;
 }) {
   const transcriptRef = useRef<TranscriptHandle>(null);
+  // A stored meeting is asked about only when the panel's own read finds a coach record for it; a read that fails finds none.
+  const coachState = useCoach(coach, live, {
+    ...(transcripts
+      ? {
+          recordExists: (id: string) =>
+            transcripts.coachRecord(id).then(
+              (r) => r !== null,
+              () => false,
+            ),
+        }
+      : {}),
+  });
   // 017 (design decision 103): with Ask off the main view is as without the chat and notes APIs. Unmounting the Ask
   // area stops an answer still arriving (useChat, 014 research R3) and drops a waiting question and unsent text.
   const ask = loaded.settings.askEnabled;
@@ -136,6 +165,7 @@ function MainView({
         running={running}
         meeting={live.meeting}
         onChanged={live.refresh}
+        onStarted={(id) => void coachState.started(id)}
         consentReminder={loaded.settings.consentReminder}
         active={!hidden}
         onOpenSettings={onOpenSettings}
@@ -143,9 +173,44 @@ function MainView({
         onOpenTranscripts={onOpenTranscripts}
         transcriptsRef={transcriptsRef}
         badge={badge}
-        notes={notesApi && <NotesControl api={notesApi} target={{ kind: 'next' }} reloadKey={meetingId} />}
+        // 023 FR-010: with Ask off the notes control is still there while `Coach this call` is ticked.
+        notes={(coachTicked) =>
+          (ask || coachTicked) && notes ? (
+            <NotesControl api={notes} target={{ kind: 'next' }} reloadKey={meetingId} />
+          ) : undefined
+        }
+        coach={coachStart}
+        onCoachRefused={onCoachRefused}
       />
-      <StatusLine status={live.status} running={running} onFixMic={onFixMic} />
+      <StatusLine
+        status={live.status}
+        running={running}
+        onFixMic={onFixMic}
+        coach={coachState.view}
+        onRetryCoach={() => void coachState.retry()}
+      />
+      {/* 023 FR-010: a running meeting with Coach has its notes control even with Ask off (with Ask on it is in the dock). */}
+      {!ask && notes && running && meetingId !== null && coachState.view !== null && (
+        <div className="coach-notes">
+          <NotesControl api={notes} target={{ kind: 'meeting', meetingId }} />
+        </div>
+      )}
+      {coachState.view && (
+        <CoachStrip
+          view={coachState.view}
+          onSet={(on) => void coachState.set(on)}
+          onJump={(lineId) => transcriptRef.current?.scrollToSegment(lineId)}
+          onDismissSlip={() => void coachState.dismissSlip()}
+          onRuling={(answer) => void coachState.ruling(answer)}
+          onDoubt={(key, dealtWith) => void coachState.doubt(key, dealtWith)}
+          onRetry={() => void coachState.retry()}
+          footer={
+            coachState.view.status === 'ended' && transcripts && meeting !== null ? (
+              <DownloadCoachRecord meeting={meeting} available load={() => transcripts.coachRecord(meeting.id)} />
+            ) : undefined
+          }
+        />
+      )}
       {meetingId === null ? (
         <Transcript
           segments={live.segments}
@@ -199,6 +264,7 @@ function Panel({
   chat,
   notes,
   transcripts,
+  coach,
   loaded,
   onLoaded,
 }: {
@@ -208,6 +274,7 @@ function Panel({
   chat?: ChatApi | undefined;
   notes?: NotesApi | undefined;
   transcripts?: TranscriptsApi | undefined;
+  coach?: CoachApi | undefined;
   loaded: LoadedSettings;
   onLoaded: (loaded: LoadedSettings) => void;
 }) {
@@ -215,6 +282,8 @@ function Panel({
   const running = isRunning(live);
   const accountState = useAccount(account, running);
   const [screen, setScreen] = useState<Screen>('main');
+  // 023: Coach's box is offered from what is stored, read again whenever the main view comes back.
+  const coachOffer = useCoachOffer(coach, meetings, loaded.settings, loaded.chatKeyHints, screen === 'main');
   // Focus follows a screen switch (006 research R7, 012 FR-002): the screen's heading on open, the control that opened
   // it on the way back.
   const gearRef = useRef<HTMLButtonElement>(null);
@@ -315,6 +384,18 @@ function Panel({
         badge={accountState && <CreditsBadge account={accountState} onOpenAccount={openAccount} />}
         chat={chat}
         notes={notes}
+        coach={coach}
+        coachStart={coachOffer.start}
+        onCoachRefused={async () => {
+          // The key status is read again with the checklist: Settings may have changed in another panel.
+          await coachOffer.recheck();
+          try {
+            onLoaded(await api.load());
+          } catch {
+            // The panel's view stays as it was.
+          }
+        }}
+        transcripts={transcripts}
       />
       <SettingsScreen hidden={screen !== 'settings'} onBack={backToMain} headingRef={settingsHeadingRef}>
         <Settings
@@ -322,6 +403,8 @@ function Panel({
           loaded={loaded}
           onChange={onLoaded}
           account={accountState && <AccountDetails account={accountState} />}
+          coach={coach}
+          onChecklist={coachOffer.checklistChanged}
         />
       </SettingsScreen>
       {/* Mounted only while it shows, so every opening reads storage afresh (012 FR-009, research R1). */}
@@ -346,6 +429,7 @@ export function App({
   chat,
   notes,
   transcripts,
+  coach,
 }: {
   api: SettingsApi;
   meetings: MeetingApi & LiveApi;
@@ -356,6 +440,8 @@ export function App({
   notes?: NotesApi | undefined;
   /** 012: the Transcripts screen; absent, there is no header control for it. */
   transcripts?: TranscriptsApi | undefined;
+  /** 023: Coach; absent, there is no strip. */
+  coach?: CoachApi | undefined;
 }) {
   const [loaded, setLoaded] = useState<LoadedSettings | null>(null);
 
@@ -406,6 +492,7 @@ export function App({
         chat={chat}
         notes={notes}
         transcripts={transcripts}
+        coach={coach}
         loaded={loaded}
         onLoaded={setLoaded}
       />

@@ -3,6 +3,7 @@
 // the Transcripts screen has to handle.
 import { vi } from 'vitest';
 import type { StoredCaptionTurn } from '@/core/captions/model';
+import type { CoachRecord } from '@/core/coach/record';
 import { summariseMeeting } from '@/core/history/meeting-summary';
 import type { Meeting, MeetingSummary, TranscriptSegment } from '@/core/transcript/model';
 import type { TranscriptsApi } from '@/entrypoints/sidepanel/transcripts-api';
@@ -12,6 +13,8 @@ export interface FakeStoredMeeting {
   segments?: TranscriptSegment[];
   /** 013: its kept caption turns; read only for a meeting marked `hasCaptions`, as the real api does. */
   captionTurns?: StoredCaptionTurn[];
+  /** 023: its coach record, when it had Coach. */
+  coach?: CoachRecord;
 }
 
 export function fakeTranscriptsApi(initial: readonly FakeStoredMeeting[] = []) {
@@ -19,6 +22,7 @@ export function fakeTranscriptsApi(initial: readonly FakeStoredMeeting[] = []) {
     meeting: s.meeting,
     segments: s.segments ?? [],
     captionTurns: s.captionTurns ?? [],
+    coach: s.coach ?? null,
   });
   const stored = new Map(initial.map((s) => [s.meeting.id, entryOf(s)]));
   let captionsFail = false;
@@ -54,6 +58,7 @@ export function fakeTranscriptsApi(initial: readonly FakeStoredMeeting[] = []) {
       }
       return Promise.resolve({ meeting, segments, captionTurns: [...entry.captionTurns] });
     }),
+    coachRecord: vi.fn((id: string): Promise<CoachRecord | null> => Promise.resolve(stored.get(id)?.coach ?? null)),
     remove: vi.fn((id: string) => {
       if (removeFails) {
         removeFails = false;

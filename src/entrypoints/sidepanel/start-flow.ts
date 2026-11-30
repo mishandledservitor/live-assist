@@ -3,6 +3,11 @@
 
 export type StartStep = 'consent';
 
-export function startSteps(settings: { consentReminder: boolean }): StartStep[] {
+/**
+ * The steps depend only on the reminder setting. Coach adds none: with `Coach this call` ticked Start shows the ordinary
+ * reminder when the setting is on, and nothing when it is off (023 decision 133, the owner's "(a) Follow my setting
+ * exactly", 2026-11-27).
+ */
+export function startSteps(settings: { consentReminder: boolean; coach?: boolean }): StartStep[] {
   return settings.consentReminder ? ['consent'] : [];
 }

@@ -123,3 +123,15 @@ describe('consent reminder', () => {
     expect(pressStart().textContent).toMatch(/settings/i);
   });
 });
+
+// 023 T023 (FR-011, FR-012; owner 2026-11-27, "(a) Follow my setting exactly", decision 133): Coach adds no step of its
+// own. The steps depend only on the reminder setting, ticked or not.
+describe('start flow with Coach', () => {
+  it('follows the reminder setting exactly: the ordinary reminder when it is on, nothing when it is off', () => {
+    expect(startSteps({ consentReminder: false, coach: true })).toEqual([]);
+    expect(startSteps({ consentReminder: true, coach: true })).toEqual(['consent']);
+    expect(startSteps({ consentReminder: true, coach: false })).toEqual(['consent']);
+    expect(startSteps({ consentReminder: false, coach: false })).toEqual([]);
+    expect(startSteps({ consentReminder: true })).toEqual(['consent']);
+  });
+});

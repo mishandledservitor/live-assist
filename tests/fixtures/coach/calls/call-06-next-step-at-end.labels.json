@@ -1,0 +1,39 @@
+{
+  "transcript": "call-06-next-step-at-end.txt",
+  "host": "Dana Whitlock",
+  "checklist": "checklist-v2.json",
+  "items": {
+    "notice": {
+      "line": 3,
+      "time": "00:08",
+      "quote": "Before we start, I transcribe my calls so"
+    },
+    "plan-yes": {
+      "line": 6,
+      "time": "00:29",
+      "quote": "That works for me."
+    },
+    "problem-yes": {
+      "line": 10,
+      "time": "01:12",
+      "quote": "Yes, that's right."
+    },
+    "how-it-works": {
+      "line": 11,
+      "time": "02:30",
+      "quote": "Each month we post you a repair kit"
+    },
+    "price": {
+      "line": 17,
+      "time": "12:05",
+      "quote": "It's 12 dollars a month"
+    },
+    "next-step": {
+      "line": 19,
+      "time": "13:05",
+      "quote": "Yes, send it on Friday"
+    }
+  },
+  "slips": [],
+  "replay": {}
+}

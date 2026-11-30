@@ -1,6 +1,8 @@
 // Stored meetings and lines for 012's tests (T002), in the shapes of src/core/transcript/model.ts. Unit, integration
 // and dom tests build their fixtures from these so a new field on Meeting or TranscriptSegment is one edit.
 import type { StoredCaptionTurn } from '@/core/captions/model';
+import { parseChecklistShape, type Checklist } from '@/core/coach/checklist';
+import { newRecord, type CoachRecord } from '@/core/coach/record';
 import { segmentId, type Meeting, type TranscriptSegment } from '@/core/transcript/model';
 
 /** 14:30 on 7 October 2026, local time: the start the spec's examples use (`7 Oct 2026 · 14:30`). */
@@ -116,4 +118,42 @@ export function longTranscript(meetingId: string, lines: number): TranscriptSegm
       ...(speaker ? spokenBy(speaker) : {}),
     });
   });
+}
+
+/** 023: a small invented checklist with no pattern in it, so building a record runs nothing. */
+export const STORED_CHECKLIST: Checklist = (() => {
+  const shape = parseChecklistShape({
+    version: 2,
+    name: 'Invented club call',
+    closingMinute: 10,
+    items: [
+      {
+        id: 'notice',
+        label: 'Notice',
+        who: 'host',
+        description: 'The host says the call is transcribed.',
+        mustHit: true,
+      },
+      { id: 'size', label: 'Size', who: 'other', description: 'The other party says which size they fly.' },
+    ],
+    consent: { item: 'notice', host: ['transcrib'] },
+    neverSay: [{ id: 'promise', label: 'A promise', description: 'The host promises a result.' }],
+    approvedLines: [],
+  });
+  if (!shape.ok) throw new Error(shape.errors.join('; '));
+  return shape.checklist;
+})();
+
+/** 023: a coach record for a meeting, as `newRecord` makes it, with the fields a test names changed. */
+export function storedCoachRecord(meetingId: string, overrides: Partial<CoachRecord> = {}): CoachRecord {
+  return {
+    ...newRecord({
+      meetingId,
+      checklist: STORED_CHECKLIST,
+      provider: 'openai',
+      model: 'gpt-6.1-sol',
+      confirmedAt: STORED_START + 1_000,
+    }),
+    ...overrides,
+  };
 }

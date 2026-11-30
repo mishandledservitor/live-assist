@@ -1,6 +1,8 @@
 // The status line as data (006 research R2, data-model.md "StatusDot"): one dot per dependency with its state in
 // words (constitution IV), and which of them are problems — the only thing that expands the line (FR-007). Every
 // status string the panel shows lives here (copy-review K21, K33, R5–R8, R11, R12).
+import type { CoachView } from '../../core/coach/view';
+import { pauseLine, providerName } from './coach-lines';
 import {
   CALL_ENDED_REASON,
   MUTE_UNREADABLE_REASON,
@@ -11,13 +13,15 @@ import {
 export type Tone = 'ok' | 'busy' | 'idle' | 'error';
 
 export interface StatusDot {
-  key: 'capture' | 'transcription' | 'speakerNames' | 'mic';
+  key: 'capture' | 'transcription' | 'speakerNames' | 'mic' | 'coach';
   label: string;
   tone: Tone;
   /** The state, with ` — {reason}` when there is one. */
   text: string;
   /** The button shown with the expanded problem. */
-  action?: 'allow-mic';
+  action?: 'allow-mic' | 'coach-retry';
+  /** The whole problem line, when it is not `{label} {text}`: Coach's pause line (contracts/coach-ui.md P1 to P6b). */
+  line?: string;
 }
 
 export interface StatusView {
@@ -93,13 +97,58 @@ function mic(m: StatusSnapshot['mic']): StatusDot {
   }
 }
 
-/** `running`: a meeting is being transcribed, so missing speaker names explain every "Others" line. */
-export function statusDots(status: StatusSnapshot, { running }: { running: boolean }): StatusView {
+/** 023 FR-037 (contracts/coach-ui.md "Status line"): only for a running meeting with a coach record that is still open. */
+function coachDot(view: CoachView): StatusDot | null {
+  const d = (text: string, tone: Tone, more: Partial<StatusDot> = {}): StatusDot => ({
+    key: 'coach',
+    label: 'Coach',
+    text,
+    tone,
+    ...more,
+  });
+  switch (view.status) {
+    case 'on':
+      return d(`on, sending to ${providerName(view.provider)}`, 'ok');
+    case 'paused': {
+      const line = pauseLine(view);
+      return d('paused', 'error', line ? { line: line.text, ...(line.tryAgain ? { action: 'coach-retry' } : {}) } : {});
+    }
+    case 'at-limit':
+      return d('waiting for the end of the call', 'idle');
+    case 'hold':
+      return d('waiting for you', 'error');
+    case 'waiting-for-you': {
+      const line = pauseLine(view);
+      return d(
+        'waiting for you',
+        'error',
+        line ? { line: line.text, ...(line.tryAgain ? { action: 'coach-retry' } : {}) } : {},
+      );
+    }
+    case 'off':
+    case 'declined':
+      return d('off', 'idle');
+    case 'closing':
+    case 'ended':
+      return null;
+  }
+}
+
+/**
+ * `running`: a meeting is being transcribed, so missing speaker names explain every "Others" line. `coach`: the running
+ * meeting's coach view; no view, no dot.
+ */
+export function statusDots(
+  status: StatusSnapshot,
+  { running, coach = null }: { running: boolean; coach?: CoachView | null },
+): StatusView {
+  const coachState = running && coach !== null ? coachDot(coach) : null;
   const dots = [
     capture(status.capture),
     transcription(status.transcription),
     speakerNames(status.speakerNames),
     mic(status.mic),
+    ...(coachState ? [coachState] : []),
   ];
   const isProblem = (d: StatusDot) =>
     d.tone === 'error' ||

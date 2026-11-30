@@ -13,7 +13,13 @@ import { ContextRepo } from '@/storage/context-repo';
 import { openLiveAssistDb, type LiveAssistDb } from '@/storage/db';
 import { MeetingRepo } from '@/storage/meeting-repo';
 import { CAPTION_MARKER, CAPTION_MARKER_GREEK } from '../../support/caption-marker';
-import { spokenBy, storedCaptionTurn, storedMeeting, storedSegment } from '../../support/stored-meetings';
+import {
+  spokenBy,
+  storedCaptionTurn,
+  storedCoachRecord,
+  storedMeeting,
+  storedSegment,
+} from '../../support/stored-meetings';
 
 let n = 0;
 let db: LiveAssistDb;
@@ -48,6 +54,8 @@ function sentinels(tag: string) {
     captionSpeaker: `CAPTIONSPEAKER-SENTINEL-${tag}`,
     notes: `NOTES-SENTINEL-${tag}`,
     notesName: `NOTESNAME-SENTINEL-${tag}.md`,
+    coachDoubt: `COACHDOUBT-SENTINEL-${tag}`,
+    coachTurn: `COACHTURN-SENTINEL-${tag}`,
   };
 }
 
@@ -98,6 +106,37 @@ async function plant(s: Sentinels, startedAt: number, notes: 'kept' | 'tombstone
     };
     await chats.putTurn(turn);
   }
+  // 023 (FR-045): the coach record, with its doubt and the conversation it holds while the meeting runs.
+  await db.put(
+    'coachRecords',
+    storedCoachRecord(s.id, {
+      phase: 'closing',
+      ticks: {
+        ticks: {},
+        rejudge: [],
+        judgedSlips: [],
+        doubts: [
+          {
+            key: `${s.id}:mixed:0 doubt`,
+            text: s.coachDoubt,
+            lineId: `${s.id}:mixed:0`,
+            lineText: s.line,
+            atMs: 0,
+            dealtWith: false,
+          },
+        ],
+      },
+      turns: [
+        {
+          contextBlock: s.coachTurn,
+          sentLines: { [`${s.id}:mixed:0`]: s.coachTurn },
+          question: 'q',
+          brief: null,
+          answer: s.coachTurn,
+        },
+      ],
+    }),
+  );
   await contexts.set(s.id, { name: s.notesName, source: 'file', text: s.notes }, startedAt);
   if (notes === 'tombstone') await contexts.remove(s.id, startedAt + 1);
   return meeting;
@@ -140,8 +179,9 @@ describe.each([
   it('leaves nothing of the meeting in any object store', async () => {
     await meetings.deleteMeeting(a.id);
     const stores = await dump();
-    expect(Object.keys(stores).length).toBeGreaterThanOrEqual(5);
+    expect(Object.keys(stores).length).toBeGreaterThanOrEqual(6);
     expect(Object.keys(stores)).toContain('captionTurns');
+    expect(Object.keys(stores)).toContain('coachRecords');
     for (const [store, text] of Object.entries(stores)) {
       for (const [what, value] of Object.entries(a)) {
         expect(text.includes(value), `${what} of the deleted meeting found in "${store}"`).toBe(false);

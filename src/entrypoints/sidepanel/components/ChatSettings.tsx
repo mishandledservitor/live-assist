@@ -19,6 +19,11 @@ export interface ChatSettingsProps {
   /** 017 (design decision 103): Ask on; off leaves only the heading and the tick box. */
   askEnabled: boolean;
   onAskEnabled: (askEnabled: boolean) => void;
+  /**
+   * 023 (decision 131): Coach is on. The provider choice, the key and what the provider keeps are then shown with Ask off
+   * too, once; the model list stays with Ask (Coach has no model choice).
+   */
+  coachEnabled?: boolean;
   /** 018: the id of the `Questions` heading, which names its Settings group. */
   headingId?: string;
 }
@@ -55,6 +60,7 @@ export function ChatSettings({
   onHints,
   askEnabled,
   onAskEnabled,
+  coachEnabled = false,
   headingId,
 }: ChatSettingsProps) {
   const [chat, setChat] = useState(initial);
@@ -83,23 +89,25 @@ export function ChatSettings({
         <input type="checkbox" checked={askEnabled} onChange={(e) => onAskEnabled(e.target.checked)} /> Ask questions
         about the meeting
       </label>
-      {askEnabled && (
+      {(askEnabled || coachEnabled) && (
         <>
           <ProviderRadios name="settings-provider" value={chat.provider} onChange={(p) => void save({ provider: p })} />
-          <p>
-            <label htmlFor="settings-model">Model</label>{' '}
-            <select
-              id="settings-model"
-              value={chat.models[chat.provider]}
-              onChange={(e) => void save({ provider: chat.provider, model: e.target.value })}
-            >
-              {modelsFor(chat.provider).map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </p>
+          {askEnabled && (
+            <p>
+              <label htmlFor="settings-model">Model</label>{' '}
+              <select
+                id="settings-model"
+                value={chat.models[chat.provider]}
+                onChange={(e) => void save({ provider: chat.provider, model: e.target.value })}
+              >
+                {modelsFor(chat.provider).map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </p>
+          )}
           {/* 018 (decision 107): the selected provider's key only; the other provider's stays stored. */}
           <KeyBlock
             key={chat.provider}

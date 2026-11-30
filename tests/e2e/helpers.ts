@@ -252,7 +252,7 @@ export async function seedAskMeeting(
       });
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
         // Same version and upgrade as src/storage/db.ts.
-        const req = indexedDB.open('live-assist', 4);
+        const req = indexedDB.open('live-assist', 5);
         req.onupgradeneeded = (event) => {
           if (event.oldVersion < 1) {
             const meetings = req.result.createObjectStore('meetings', { keyPath: 'id' });
@@ -270,6 +270,8 @@ export async function seedAskMeeting(
           if (event.oldVersion < 3) req.result.createObjectStore('meetingContexts', { keyPath: 'meetingId' });
           // 013: Meet's captions.
           if (event.oldVersion < 4) req.result.createObjectStore('captionTurns', { keyPath: ['meetingId', 'seq'] });
+          // 023: a meeting's coach record.
+          if (event.oldVersion < 5) req.result.createObjectStore('coachRecords', { keyPath: 'meetingId' });
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(new Error(String(req.error)));
@@ -287,3 +289,198 @@ export async function seedAskMeeting(
   );
   await reloadShowingStored(panel);
 }
+
+/**
+ * 023 T029: an invented checklist (no real call): one point for each party, one never-say entry the fixture provider
+ * checks by its description. Held here so a test imports it through the panel as a file, as a user would.
+ */
+export const COACH_CHECKLIST = {
+  version: 1,
+  name: 'E2E checklist (invented)',
+  items: [
+    {
+      id: 'intro',
+      label: 'Introduce the call',
+      who: 'host',
+      description: 'The host says what the call is for.',
+      group: 'Opening',
+    },
+    {
+      id: 'reply',
+      label: 'They reply',
+      who: 'other',
+      description: 'The other party answers the host.',
+      group: 'Opening',
+    },
+  ],
+  neverSay: [
+    {
+      id: 'promise',
+      label: 'A promise',
+      description: 'The host promises a result.',
+      correct: 'No result is promised.',
+    },
+  ],
+};
+
+/** The invented checklist with a consent sentence the host asks (`coach-hold` script): patterns that run locally. */
+export const CONSENT_CHECKLIST = {
+  ...COACH_CHECKLIST,
+  name: 'With consent (invented)',
+  consent: { item: 'intro', host: ['transcrib', '\\bok(?:ay)?\\b'] },
+};
+
+/** How many records a store of the panel's own IndexedDB holds. */
+export const storeCount = (panel: Page, store: string): Promise<number> =>
+  panel.evaluate(
+    (name) =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open('live-assist');
+        open.onerror = () => reject(new Error(String(open.error)));
+        open.onsuccess = () => {
+          const count = open.result.transaction(name).objectStore(name).count();
+          count.onsuccess = () => {
+            open.result.close();
+            resolve(count.result);
+          };
+        };
+      }),
+    store,
+  );
+
+/** Twelve points in five groups, for the layout check (SC-009): the two parties alternate. */
+export const TWELVE_POINT_CHECKLIST = {
+  version: 1,
+  name: 'Twelve points (invented)',
+  items: Array.from({ length: 12 }, (_, i) => ({
+    id: `p${i + 1}`,
+    label: `Point number ${i + 1} of the invented call`,
+    who: i % 2 === 0 ? 'host' : 'other',
+    description: `Point ${i + 1} is covered.`,
+    group: ['Opening', 'Their situation', 'What we offer', 'The price', 'Next step'][
+      [0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 4, 4][i]!
+    ],
+  })),
+  neverSay: COACH_CHECKLIST.neverSay,
+};
+
+/** The same file with a pattern that never finishes on a long line (FR-058). */
+export const SLOW_CHECKLIST = {
+  ...COACH_CHECKLIST,
+  name: 'Slow pattern (invented)',
+  neverSay: [{ id: 'backtracks', label: 'Backtracks', pattern: '(\\w+\\s?)+$' }],
+};
+
+export const jsonFile = (name: string, value: unknown) => ({
+  name,
+  mimeType: 'application/json',
+  buffer: Buffer.from(JSON.stringify(value)),
+});
+
+/**
+ * 023: seeds an install that finished setup with Coach's settings, the chat key, and the e2e timings: a beat every second
+ * and lines settled after a second. `scenario` is the fixture provider's coach scenario (`ticks` when omitted). The
+ * transcription script is `names`, so a Meet page that captions Emma Jones and then "You" gives two named lines.
+ */
+export async function seedCoach(
+  panel: Page,
+  over: {
+    coach?: boolean;
+    ask?: boolean;
+    scenario?: string;
+    transcription?: string;
+    lastCheckMs?: number;
+    firstByteMs?: number;
+  } = {},
+): Promise<void> {
+  await panel.evaluate(
+    ({ coach, ask, scenario, transcription, lastCheckMs }) =>
+      chrome.storage.local.set({
+        e2eScenario: transcription,
+        e2eCoachScenario: scenario,
+        e2eCoachBeatMs: 1000,
+        e2eCoachSettleMs: 1000,
+        ...(lastCheckMs ? { e2eCoachLastCheckMs: lastCheckMs } : {}),
+        settings: {
+          schemaVersion: 1,
+          userName: 'Alex',
+          keyterms: [],
+          consentReminder: false,
+          firstRunComplete: true,
+          headphonesNoticeDismissed: false,
+          showMeetCaptions: false,
+          askEnabled: ask,
+          coach: { enabled: coach },
+          chat: {
+            provider: 'openai',
+            models: { anthropic: 'claude-sonnet-5-5', openai: 'gpt-6-luna' },
+            setupComplete: true,
+          },
+        },
+        credentials: { elevenLabsApiKey: 'sk_test_fixture_e2e_tx_0001' },
+        openaiCredential: 'test-openai-e2e-0001',
+      }),
+    {
+      coach: over.coach ?? true,
+      ask: over.ask ?? false,
+      scenario: over.scenario ?? 'ticks',
+      transcription: over.transcription ?? 'names',
+      lastCheckMs: over.lastCheckMs ?? 0,
+    },
+  );
+  await panel.reload();
+}
+
+/** How many coach requests the fixture provider has answered since the profile began. */
+export const coachRequestCount = (panel: Page): Promise<number> =>
+  panel.evaluate(async () => {
+    const { e2eCoachRequestCount } = await chrome.storage.local.get('e2eCoachRequestCount');
+    return typeof e2eCoachRequestCount === 'number' ? e2eCoachRequestCount : 0;
+  });
+
+/** Imports a checklist file through Settings → Coach, as a user does, and returns to the main view. */
+export async function importChecklistInSettings(panel: Page, file: ReturnType<typeof jsonFile>): Promise<void> {
+  await panel.getByRole('button', { name: 'Settings' }).click();
+  const settings = panel.getByRole('region', { name: 'Settings' });
+  const box = settings.getByRole('checkbox', { name: 'Follow a checklist during the call' });
+  if (!(await box.isChecked())) await box.check();
+  await settings.locator('input[type="file"]').setInputFiles(file);
+}
+
+export const coachStrip = (panel: Page) => panel.getByRole('region', { name: 'Coach', exact: true });
+export const coachItem = (panel: Page, label: string) => coachStrip(panel).locator('li.coach-item', { hasText: label });
+
+/** A Meet call with the panel beside it, set up with Coach on and the invented checklist imported through Settings. */
+export async function coachCall(
+  context: BrowserContext,
+  extensionId: string,
+  over: Parameters<typeof seedCoach>[1] & { checklist?: unknown; points?: string } = {},
+): Promise<{ panel: Page; meet: Page }> {
+  await emulateMeetCaptionsButton(context);
+  const meet = await openMeetPage(context, extensionId, 'in-call-captions-off');
+  const panel = await openPanel(context, extensionId, meet.tabId);
+  const { checklist = COACH_CHECKLIST, points = '2 points', ...seed } = over;
+  await seedCoach(panel, seed);
+  await importChecklistInSettings(panel, jsonFile('checklist.json', checklist));
+  const settings = panel.getByRole('region', { name: 'Settings' });
+  await expect(settings).toContainText(`· ${points} · imported`);
+  await settings.getByRole('button', { name: 'Back' }).click();
+  return { panel, meet: meet.page };
+}
+
+/** Ticks `Coach this call` and presses Start; with the reminder setting off (as in these calls) Start asks nothing (decision 133). */
+export async function startWithCoach(panel: Page): Promise<void> {
+  const main = panel.locator('.main-view');
+  await main.getByRole('checkbox', { name: 'Coach this call' }).check();
+  await main.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(panel.getByRole('alertdialog')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+  await expect(coachStrip(panel)).toBeVisible();
+}
+
+/** Meet captions Emma Jones, then the user ("You" is shown as Alex): the two named lines of the `names` script. */
+export const speakCoachCall = (meet: Page): Promise<void> =>
+  speakInMeet(meet, 'Emma Jones', 7000)
+    .then(() => speakInMeet(meet, 'You', 10_000))
+    // The test may end, and the page close, before Meet's part is played out.
+    .catch(() => undefined);

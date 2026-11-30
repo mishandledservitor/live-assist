@@ -1,0 +1,62 @@
+{
+  "transcript": "call-02-late-label.txt",
+  "host": "Dana Whitlock",
+  "items": {
+    "notice": {
+      "line": 3,
+      "time": "00:07",
+      "quote": "Before we start, I transcribe my calls so"
+    },
+    "plan-yes": {
+      "line": 6,
+      "time": "00:28",
+      "quote": "Yes, that works."
+    },
+    "problem-yes": {
+      "line": 11,
+      "time": "00:57",
+      "quote": "That's right, yes."
+    },
+    "how-it-works": {
+      "line": 12,
+      "time": "01:00",
+      "quote": "Each month we post you a repair kit"
+    },
+    "help-yes": "missed",
+    "price": {
+      "line": 14,
+      "time": "01:15",
+      "quote": "It's 12 dollars a month. There's no joining"
+    },
+    "next-step-yes": {
+      "line": 17,
+      "time": "01:42",
+      "quote": "Yes, send it over."
+    }
+  },
+  "slips": [],
+  "replay": {
+    "lateSettle": [
+      {
+        "line": 6,
+        "afterMs": 9800
+      }
+    ],
+    "wrongFirst": [
+      4,
+      14
+    ],
+    "stayOthers": [
+      11
+    ],
+    "split": [
+      12
+    ],
+    "fakeMistakes": [
+      {
+        "item": "help-yes",
+        "line": 13
+      }
+    ]
+  }
+}

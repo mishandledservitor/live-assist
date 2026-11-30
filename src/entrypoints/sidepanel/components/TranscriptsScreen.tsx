@@ -36,7 +36,10 @@ export interface TranscriptsScreenProps {
   save?: SaveBlob;
 }
 
-type View = { kind: 'list' } | { kind: 'meeting'; meeting: Meeting; segments: TranscriptSegment[] };
+type View =
+  | { kind: 'list' }
+  /** `coach`: the meeting has a closed coach record (023 FR-044). */
+  | { kind: 'meeting'; meeting: Meeting; segments: TranscriptSegment[]; coach: boolean };
 
 const NO_SUMMARIES: ReadonlyMap<string, MeetingSummary> = new Map();
 
@@ -114,8 +117,13 @@ export function TranscriptsScreen(props: TranscriptsScreenProps) {
       }
       listScroll.current = scroller.current?.scrollTop ?? null;
       setConfirmingId(null);
-      void api.open(id).then(
-        (opened) => {
+      // 023: whether the meeting has a closed coach record, for its download; a record that cannot be read offers none.
+      const hasCoach = api.coachRecord(id).then(
+        (record) => record?.phase === 'ended',
+        () => false,
+      );
+      void Promise.all([api.open(id), hasCoach]).then(
+        ([opened, coach]) => {
           // Gone since the list was read (deleted in another window): the list is read again.
           if (!opened) {
             setReadAgain((n) => n + 1);
@@ -123,7 +131,7 @@ export function TranscriptsScreen(props: TranscriptsScreenProps) {
           }
           focusNext.current = () => heading.current;
           // The lines are shown; the kept captions are not, and stay out of the screen's state (013 FR-009).
-          setView({ kind: 'meeting', meeting: opened.meeting, segments: opened.segments });
+          setView({ kind: 'meeting', meeting: opened.meeting, segments: opened.segments, coach });
         },
         () => setReadAgain((n) => n + 1),
       );
@@ -261,6 +269,7 @@ export function TranscriptsScreen(props: TranscriptsScreenProps) {
           state={meetingState(view.meeting, runningId)}
           load={() => load(view.meeting.id)}
           loadOriginals={() => loadOriginals(view.meeting.id)}
+          coachRecord={view.coach ? { load: () => api.coachRecord(view.meeting.id) } : undefined}
           save={save}
           remove={() => api.remove(view.meeting.id)}
           onDeleted={() => deleted(view.meeting.id)}

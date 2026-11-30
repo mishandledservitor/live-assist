@@ -16,9 +16,25 @@ import type { MainViewStore } from '../../storage/main-view-store';
 import type { MeetingRepo } from '../../storage/meeting-repo';
 import type { LiveApi } from './hooks/useLive';
 
+/** 023: posts a coach command on the open live port (T020's CoachApi uses it for a running meeting). */
+export interface LivePoster {
+  /** False when no port is open. */
+  postLive(command: Command): boolean;
+}
+
 export interface MeetingApi {
-  /** Starts transcribing the tab this panel belongs to. */
-  start(language: LanguageMode): Promise<StartResult>;
+  /**
+   * Starts transcribing the tab this panel belongs to. `coach` is that Coach was ticked, with the moment Start went ahead (023 FR-011, FR-012, decision 133):
+   * absent for a meeting without Coach, which then sends nothing of Coach.
+   */
+  start(language: LanguageMode, coach?: { confirmedAt: number }): Promise<StartResult>;
+  /**
+   * 023 (research R16, T035): the address of the tab this panel belongs to, or null when it cannot be read (with only
+   * `activeTab`, it is readable only after the toolbar icon was clicked on that tab).
+   */
+  activeTabUrl(): Promise<string | null>;
+  /** 023: the active tab changed (another tab came forward or navigated); returns an unsubscriber. */
+  onActiveTabChanged(listener: () => void): () => void;
   stop(): Promise<StopResult>;
   /** Real deletion of a stored meeting and its lines (FR-029, Principle I). */
   deleteMeeting(id: string): Promise<void>;
@@ -70,6 +86,10 @@ export interface LivePort {
 
 export interface MeetingApiDeps {
   activeTabId(): Promise<number | undefined>;
+  /** 023: absent, or reading nothing, the address is unreadable. */
+  activeTabUrl?(): Promise<string | undefined>;
+  /** 023: absent, nothing is ever told. */
+  onActiveTabChanged?(listener: () => void): () => void;
   sendCommand(command: Command): Promise<unknown>;
   repo(): Promise<
     Pick<
@@ -109,6 +129,8 @@ const START_ERRORS: readonly StartError[] = [
   'tab-not-capturable',
   'already-running',
   'offscreen-failed',
+  'coach-unavailable',
+  'coach-not-meet',
 ];
 
 function asStartResult(v: unknown): StartResult {
@@ -122,7 +144,7 @@ function asStartResult(v: unknown): StartResult {
   return { ok: false, error: 'offscreen-failed' };
 }
 
-export function createMeetingApi(deps: MeetingApiDeps): MeetingApi & LiveApi {
+export function createMeetingApi(deps: MeetingApiDeps): MeetingApi & LiveApi & LivePoster {
   /** The open live port, if any: label edits for a running meeting go over it. */
   let livePort: LivePort | null = null;
 
@@ -134,14 +156,36 @@ export function createMeetingApi(deps: MeetingApiDeps): MeetingApi & LiveApi {
   };
 
   return {
-    async start(language) {
+    postLive(command) {
+      if (!livePort) return false;
+      livePort.postMessage(command);
+      return true;
+    },
+    async start(language, coach) {
       const tabId = await deps.activeTabId();
       if (tabId === undefined) return { ok: false, error: 'tab-not-capturable' };
       try {
-        return asStartResult(await deps.sendCommand({ type: 'meeting/start', tabId, language }));
+        return asStartResult(
+          await deps.sendCommand({
+            type: 'meeting/start',
+            tabId,
+            language,
+            ...(coach ? { coach: { confirmedAt: coach.confirmedAt } } : {}),
+          }),
+        );
       } catch {
         return { ok: false, error: 'offscreen-failed' };
       }
+    },
+    async activeTabUrl() {
+      try {
+        return (await deps.activeTabUrl?.()) ?? null;
+      } catch {
+        return null;
+      }
+    },
+    onActiveTabChanged(listener) {
+      return deps.onActiveTabChanged?.(listener) ?? (() => undefined);
     },
     async stop() {
       try {

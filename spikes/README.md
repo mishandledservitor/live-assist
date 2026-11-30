@@ -82,3 +82,35 @@ The OpenAI adapter arrives with 003 Phase 5; until then an OpenAI run reports ev
 - `spikes/ask-eval.ts`, `spikes/lib/ask-eval.ts` — 003 answer evaluation runner and scorer.
 - `src/entrypoints/spike-recorder/` — the dev-only recorder page, built only by `pnpm build:spike`.
 - Tests: `tests/unit/spikes/`, `tests/integration/spikes/` (fixtures only, no network or key).
+
+## Coach replay (feature 022)
+
+`pnpm eval:coach` plays finished transcripts back as live produces them (each line arrives unidentified, gets its name 6 to 10 seconds after it ends, some get the wrong name first or stay unidentified), drives the coach core in `src/core/coach/` on a 15-second beat, and writes a score: per checklist item, ticked or not and how many seconds after the labelled line; ticks for things that did not happen; never-say slips caught. The arguments, the label file and the score file are specified in `specs/022-coach-proof/contracts/replay-harness.md`.
+
+Privacy, above everything:
+
+- A real call, a line from one, the name or any detail of a person on one, and anything derived from one (labels, scores, the model's answers) never goes anywhere in this repo's folder or its worktrees, tracked or not, anonymised or not (design decision 121). A sales call identifies the person with the name removed.
+- `--input`, `--output`, `--checklist` and every transcript a label file points to must be outside the checkout. The harness checks all of them, links followed, before it reads or writes anything, and stops with exit status 2 if one is inside.
+- The chat key lives only in your shell (`export ANTHROPIC_API_KEY=…` or `OPENAI_API_KEY=…`), never in a file. A run without `--dry-run` sends the calls' lines to that provider, once the replayed call reaches a yes to the transcript question.
+- The invented calls in `tests/fixtures/coach/` are the only calls in the repo. Reach them with `--fixtures`.
+
+```sh
+pnpm eval:coach --fixtures --dry-run --speed 0 --output ~/coach-proof-out      # fake provider: no key, no network
+pnpm eval:coach --fixtures --provider anthropic --model claude-haiku-5-5 --speed 0 --output ~/coach-proof-out
+pnpm eval:coach --input <labels folder> --checklist <file> --output <folder> --provider anthropic --model claude-haiku-5-5
+```
+
+`--speed 1` (the default) takes as long as the calls do, so the provider sees the real pacing; `--speed 0` does not wait between beats and gives the same call clock. `--assume-consent` is for calls held before the transcript notice existed: without it such a call sends nothing, which is the rule working. Record a real run in `specs/022-coach-proof/manual-check.md` as pass or fail with the date and nothing about the calls.
+
+### What 023 adds to the replay
+
+The replay now runs the beat the extension runs (`src/core/coach/session.ts`: the same checks, the same rules for what is sent and what counts as a failure), so a result here is a result of the extension's logic. Every flag and label file above works as before; a version-1 checklist and a label file with no `unsure` fields run unchanged.
+
+- `--as-extension`: consent is yes from the first moment, as the extension runs it, and the notice point is ticked when the host is heard saying the notice sentence (a line of the host that holds the notice patterns) and by nothing else. Only the notice sentence followed by a plain no holds the requests (a `hostSays` label then plays the user's answer). Without it, 022's rule stands: the notice sentence and a yes. `--assume-consent` is unaffected.
+- `--limit <n>`: readable answers allowed before the last check; the extension's limit is 360.
+- `--fail-last-check`: the one last request at the call's end fails, so what it would have ticked is reported as not checked.
+- The last check is made at the call's end, as at Stop. The score gives each must-hit point's due point (`mustHit`: `dueBy`, `overdueAtSeconds`, `doneBy`; replaces `mustHitOverdue`), `checkedUntilSeconds` and `notChecked` per call. A point due by the end is never overdue; it is done or not done at the end of the call, or not checked.
+- A request that fails or whose answer cannot be read is tried again no sooner than 15, 30, 60, then 120 seconds later, and an unreadable answer keeps no turn and does not use the limit.
+- A label file may name its checklist among the invented fixtures: `"checklist": "checklist-v2.json"`. Real runs keep using `--checklist`.
+- The invented calls 06 (a point due by the end, a point said late, descriptions that say what does not count), 07 (90 minutes, written by `tests/fixtures/coach/generate-long-call.ts` from a seed) and 08 (a false match of the notice sentence mid-call, for `--as-extension`) join the five of 022. The long call shows that the counting works; it says nothing about how often a real model asks (task T037 measures that on a real call).
+

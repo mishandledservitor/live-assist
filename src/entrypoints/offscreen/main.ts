@@ -14,6 +14,7 @@ import { ElevenLabsRealtimeProvider } from '../../providers/transcription/eleven
 import type { WebSocketCtor } from '../../providers/transcription/socket';
 import { openLiveAssistDb } from '../../storage/db';
 import { MeetingRepo } from '../../storage/meeting-repo';
+import type { MatcherWorker } from './coach-matcher';
 import { createOffscreenHost } from './host';
 import { offscreenStore } from './store';
 
@@ -91,7 +92,17 @@ const host = createOffscreenHost({
       onFrames,
     ),
   now: () => Date.now(),
-  notifyEnded: (reason) => void chrome.runtime.sendMessage({ type: 'offscreen/ended', reason }).catch(() => undefined),
+  notifyEnded: (reason, coachMatches) =>
+    void chrome.runtime
+      .sendMessage({ type: 'offscreen/ended', reason, ...(coachMatches ? { coachMatches } : {}) })
+      .catch(() => undefined),
+  // 023: the coach's pattern worker (a module worker of the extension's own origin, stopped from here when a pattern
+  // overruns) and the line to the service worker, which owns the provider call and the record.
+  coach: {
+    spawnMatcher: () =>
+      new Worker(new URL('./coach-matcher.worker.ts', import.meta.url), { type: 'module' }) as unknown as MatcherWorker,
+    send: (message) => chrome.runtime.sendMessage(message),
+  },
   ...(E2E ? { onMixerInput: (frame) => micTap?.(frame) } : {}),
 });
 

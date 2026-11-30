@@ -5,11 +5,13 @@
 // reads the meeting again at the press, so the kept captions are in hand for that one file and nowhere else. From 016
 // (decision 97) a meeting with both a line and kept captions also offers `Download originals`, 013's zip of the two.
 import { useMemo } from 'react';
+import type { CoachRecord } from '../../../core/coach/record';
 import type { MeetingDownload } from '../../../core/export/meeting-download';
 import { hasTranscriptFileLines } from '../../../core/export/transcript-file';
 import type { MeetingState } from '../../../core/history/meeting-summary';
 import type { Meeting, TranscriptSegment } from '../../../core/transcript/model';
 import { DeleteTranscript } from './DeleteTranscript';
+import { DownloadCoachRecord } from './DownloadCoachRecord';
 import { DownloadOriginals } from './DownloadOriginals';
 import { DownloadTranscript } from './DownloadTranscript';
 import { deletePrompt } from './MeetingRow';
@@ -25,6 +27,8 @@ export interface PastTranscriptProps {
   load: () => Promise<MeetingDownload | null>;
   /** 016: the originals (013's download), read on press; without it there is no `Download originals`. */
   loadOriginals?: (() => Promise<MeetingDownload | null>) | undefined;
+  /** 023: the meeting has a closed coach record, and how to read it on press; without them there is no such button. */
+  coachRecord?: { load: () => Promise<CoachRecord | null> } | undefined;
   /** Injected in tests; the panel saves through a browser download. */
   save?: SaveBlob | undefined;
   /** Real deletion of this meeting. */
@@ -44,6 +48,7 @@ export function PastTranscript({
   state,
   load,
   loadOriginals,
+  coachRecord,
   save,
   remove,
   onDeleted,
@@ -69,6 +74,8 @@ export function PastTranscript({
             save={save}
           />
         )}
+        {/* 023 FR-044, A4: its own file, beside the originals; nothing of it is in either transcript download. */}
+        {coachRecord && <DownloadCoachRecord meeting={meeting} available load={coachRecord.load} save={save} />}
         <DeleteTranscript
           remove={remove}
           onDeleted={onDeleted}

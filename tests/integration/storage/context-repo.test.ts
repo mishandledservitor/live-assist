@@ -42,7 +42,7 @@ describe('schema v3', () => {
     v2.close();
 
     const db = await openLiveAssistDb(name);
-    expect(DB_VERSION).toBe(4);
+    expect(DB_VERSION).toBe(5);
     expect([...db.objectStoreNames]).toContain('meetingContexts');
     expect(await db.get('meetings', 'm1')).toEqual({ id: 'm1', startedAt: 1 });
     expect(await db.count('chatTurns')).toBe(1);

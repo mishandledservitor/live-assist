@@ -1,11 +1,12 @@
 // 008 T034: where the notes controls sit (contracts/notes-ui.md "Placement"): beside Start for the next meeting while
 // nothing runs, and at the top of the Ask dock for the meeting shown; without a notes API nothing changes.
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/entrypoints/sidepanel/App';
 import { StartControls } from '@/entrypoints/sidepanel/components/StartControls';
 import { readChatMeeting } from '../../support/chat-meetings';
 import { fakeChatApi } from './fake-chat-api';
+import { fakeCoachApi } from './fake-coach-api';
 import { fakeMeetingApi } from './fake-meeting-api';
 import { fakeNotesApi } from './fake-notes-api';
 import { fakeSettingsApi } from './fake-settings-api';
@@ -86,5 +87,34 @@ describe('StartControls notes slot', () => {
   it('hides it while a meeting runs', () => {
     render(<StartControls {...props} running />);
     expect(screen.queryByRole('button', { name: 'notes-slot' })).toBeNull();
+  });
+});
+
+// 023 T023 (FR-010; contracts/coach-ui.md "Before Start"): while `Coach this call` is ticked the notes control is shown
+// beside Start; with Ask on it is the one control, not a second one.
+describe('notes beside Start with Coach ticked (023)', () => {
+  it('with Ask on there is one notes control for the next meeting, ticked or not', async () => {
+    const notes = fakeNotesApi({});
+    const meetings = fakeMeetingApi(null);
+    meetings.setTabUrl('https://meet.google.com/abc-defg-hij');
+    const s = fakeSettingsApi({ userName: 'Alex', firstRunComplete: true, coach: { enabled: true } }, 'a1b2', {
+      anthropic: 'wxyz',
+      openai: 'abcd',
+    });
+    render(
+      <App
+        api={s.api}
+        meetings={meetings.api}
+        chat={fakeChatApi({}).api}
+        notes={notes.api}
+        coach={fakeCoachApi({ checklist: { name: 'Discovery call', items: 3, importedAt: 1 } }).api}
+      />,
+    );
+    await screen.findByRole('button', { name: 'Settings' });
+    const view = document.querySelector<HTMLElement>('.main-view')!;
+    const tick = await within(view).findByRole('checkbox', { name: 'Coach this call' });
+    expect(within(view).getAllByRole('button', { name: 'Add notes for the next meeting' })).toHaveLength(1);
+    fireEvent.click(tick);
+    expect(within(view).getAllByRole('button', { name: 'Add notes for the next meeting' })).toHaveLength(1);
   });
 });

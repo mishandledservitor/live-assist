@@ -188,9 +188,21 @@ describe("where Meet's kept captions never go", () => {
   it('no other store holds it', async () => {
     await settle(meetingWithMarkerCaptions());
     const names = Array.from(db.objectStoreNames);
-    expect(names.sort()).toEqual(['captionTurns', 'chatTurns', 'meetingContexts', 'meetings', 'segments']);
+    expect(names.sort()).toEqual([
+      'captionTurns',
+      'chatTurns',
+      'coachRecords',
+      'meetingContexts',
+      'meetings',
+      'segments',
+    ]);
     for (const name of names) {
       if (name === 'captionTurns') continue;
+      // 023: this meeting had no Coach, so its store is empty; it holds no caption text either way.
+      if (name === 'coachRecords') {
+        expect(holdsMarker(await storeDump(name))).toBe(false);
+        continue;
+      }
       const dump = await storeDump(name);
       expect((dump as { records: unknown[] }).records.length, `${name} has records`).toBeGreaterThan(0);
       expect(holdsMarker(dump), `caption text found in "${name}"`).toBe(false);

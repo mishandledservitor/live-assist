@@ -49,7 +49,7 @@ To update later, run `git pull` and `pnpm build`, then click the reload icon on 
 - For Anthropic, create a key at [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys). The default model is Claude Sonnet 5.5; Claude Opus 5.5 and Claude Haiku 5.5 are also offered.
 - These are API keys, billed per use by the provider. A ChatGPT or Claude subscription does not include API access.
 
-To turn questions off, untick **Ask questions about the meeting** in Settings: the question box, answers and notes leave the panel and nothing is sent to OpenAI or Anthropic. Your keys and earlier answers are kept for when you tick it again. Neither this nor removing the chat key ever stops transcription.
+Ask starts off on a new install unless you enter a chat key at setup; if you already had settings it stays on. To turn questions off, untick **Ask questions about the meeting** in Settings: the question box, answers and notes leave the panel and nothing is sent to OpenAI or Anthropic. Your keys and earlier answers are kept for when you tick it again. Neither this nor removing the chat key ever stops transcription.
 
 ## Using it
 
@@ -65,13 +65,15 @@ To turn questions off, untick **Ask questions about the meeting** in Settings: t
 
 **Meeting notes.** Attach an agenda or notes from a `.txt` or `.md` file, or paste them, before or during a meeting. Answers can then draw on them as well, and they say so with "From your notes:". Notes go only to the chat provider, never to ElevenLabs.
 
+**Coach (Google Meet only).** Off until you tick **Follow a checklist during the call** in Settings and import a checklist file (a small JSON file listing the points a call must cover and what must never be said). It uses the chat provider you chose under Questions and that provider's key, with Ask on or off. For one call, tick **Coach this call** before Start; Start then asks only what your consent reminder setting asks, as for any meeting. During the call the strip above the transcript ticks points as they are covered, warns about a never-say line, lists doubts and offers one suggestion. About every 15 seconds the settled lines of the transcript and your notes are sent to that provider, at most 360 answers a meeting; the last lines are checked once when you press Stop, and nothing is sent after that. The strip is about half a minute behind the call. On the model measured, a 15-minute call took about 38 requests and 183,000 input tokens, about $0.054 on your own key; estimates for longer calls (about $0.22 for 30 minutes, $0.86 for 60, $1.95 for 90 at the measured rate) are estimates, not measurements, and nothing longer than 15 minutes has been measured. After the call you can download the coach record; it is stored with the meeting and deleted with it. Coach on Anthropic has not been measured.
+
 **Past meetings.** The **Transcripts** screen lists every stored meeting. Open one to read it or download it, or delete it with its questions, answers and notes. For a Google Meet meeting, **Download originals** saves live-assist's own transcript and Meet's captions as two files in a zip.
 
 ## Your data
 
 - Transcripts, Meet's captions, questions, answers and notes are stored only in the extension's local storage on your computer, until you delete them.
 - Your keys are stored locally and are never synced. Only the extension's background service worker reads them.
-- The extension talks only to `api.elevenlabs.io`, `api.openai.com` and `api.anthropic.com`. Audio goes to ElevenLabs; the transcript, your question and any notes go to the chat provider you chose. OpenAI requests are sent with storage turned off.
+- The extension talks only to `api.elevenlabs.io`, `api.openai.com` and `api.anthropic.com`. Audio goes to ElevenLabs; the transcript, your question and any notes go to the chat provider you chose, and with Coach ticked for a call, the settled lines and your notes go to it about every 15 seconds. OpenAI requests are sent with storage turned off.
 - ElevenLabs may use audio to improve its models. To stop that, sign in to ElevenLabs, open your account settings and turn off "Improve the models for everyone".
 - Recording a meeting can need everyone's consent where you live. live-assist reminds you to tell people before every Start; you can turn the reminder off in Settings.
 
