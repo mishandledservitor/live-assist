@@ -1,0 +1,3 @@
+{
+  "always": ["RELEASING.md", ".claude/README.md"]
+}

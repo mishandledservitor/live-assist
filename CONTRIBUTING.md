@@ -31,9 +31,9 @@ pnpm dev
 
 **Tests run on recorded data.** Automated tests use the recorded ElevenLabs responses and synthetic audio in `tests/fixtures/`, with fakes in `tests/support/`. Never add a real API key, real meeting audio, a real transcript or real people's names to the repository. Fixture people use generic names such as John Doe and Jane Smith.
 
-**Text a user sees follows the copy rule.** Every string in the panel, settings, status lines and error messages says what something does or what to do, without narrating the screen or reassuring the reader. The full rule is in the Conventions section of [`CLAUDE.md`](CLAUDE.md). New strings are recorded in `specs/006-panel-redesign/copy-review.md`, and a test checks them.
+**Text a user sees follows the copy rule.** Every string in the panel, settings, status lines and error messages says what something does or what to do, without narrating the screen or reassuring the reader. The full rule is in the Conventions section of [`src/CLAUDE.md`](src/CLAUDE.md). New strings are recorded in `specs/006-panel-redesign/copy-review.md`, and a test checks them.
 
-**The code is split into layers.** `src/core/` holds logic that runs anywhere and must not use `chrome`, the DOM or the network; ESLint enforces this. Vendor protocols live in `src/providers/`, and Chrome APIs are wired up only in `src/entrypoints/`. The README's Development section and [`CLAUDE.md`](CLAUDE.md) describe the layout in more detail.
+**The code is split into layers.** `src/core/` holds logic that runs anywhere and must not use `chrome`, the DOM or the network; ESLint enforces this. Vendor protocols live in `src/providers/`, and Chrome APIs are wired up only in `src/entrypoints/`. The README's Development section and [`src/CLAUDE.md`](src/CLAUDE.md) describe the layout in more detail.
 
 ## Before you open a pull request
 
